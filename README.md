@@ -8,7 +8,6 @@
 [![Python 3.11+](https://img.shields.io/badge/Python-3.11%2B-blue.svg)](unified-mcp/server.py)
 [![Node 18+](https://img.shields.io/badge/Node-18%2B-brightgreen.svg)](claude-run.mjs)
 [![MCP](https://img.shields.io/badge/MCP-22%20tools-purple.svg)](unified-mcp/server.py)
-[![Verified](https://img.shields.io/badge/Verified-production%20ready-success.svg)](docs/VERIFICATION-20261128.md)
 
 A human-in-the-loop AI pentesting pipeline. One AI console drives six security
 tools through seven stages — recon to report — and **every action is proposed
@@ -35,7 +34,7 @@ Other AI pentest tools make you set up an LLM for each tool, or run a local mode
 Most AI pentest tooling falls into two traps: fully autonomous agents you can't
 really control, or a pile of scanners you have to glue together by hand.
 
-`verdict-mcp` is the middle path that actually works in practice:
+`VerdictPT-MCP` is the middle path that actually works in practice:
 
 - **You stay in command.** Before any stage, the console shows you the exact
   target, scope, tool, and command — and waits. `y` runs it. Anything else
@@ -199,8 +198,8 @@ approval.
 ## Quick start
 
 ```bash
-git clone https://github.com/PT-Tool/verdict-mcp.git
-cd verdict-mcp
+git clone https://github.com/PT-Tool/VerdictPT-MCP.git
+cd VerdictPT-MCP
 
 # MCP server: only dependency is the `mcp` package (plus the stdlib)
 python3 -m venv .venv && source .venv/bin/activate
@@ -240,7 +239,7 @@ without touching a target.
 ## Repository layout
 
 ```
-verdict-mcp/
+VerdictPT-MCP/
 ├── unified-mcp/          # the MCP server (server.py, 22 tools) + test suites
 │   └── tests/            # impl / handshake / staleness / envelope suites
 ├── stages/               # per-stage runbooks (A–G + GVM solo)

@@ -1,4 +1,4 @@
-# Contributing to verdict-mcp
+# Contributing to VerdictPT-MCP
 
 Thanks for wanting to make this better. This project is built by people who
 run pentests, and the best contributions come from real runs. Here's how to
@@ -46,8 +46,8 @@ The suites run against an **isolated copy** of the pipeline — they never touch
 a live one.
 
 ```bash
-git clone https://github.com/PT-Tool/verdict-mcp.git
-cd verdict-mcp
+git clone https://github.com/PT-Tool/VerdictPT-MCP.git
+cd VerdictPT-MCP
 python3 -m venv .venv && source .venv/bin/activate
 pip install "mcp<2"
 
