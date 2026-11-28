@@ -1,0 +1,57 @@
+# Stage C — Generalist sweep: UNAVAILABLE (no model) — console-driven instead
+
+**Tool:** PentAGI · **Status: UNAVAILABLE_NO_MODEL (decided 2026-11-27)**
+
+PentAGI is LLM-native and cannot run without a model. Per the
+trainer's decision there is NO per-tool model / Ollama wiring: every
+provider in `~/tools/pentagi/.env` is empty, and `createFlow`
+requires a configured `modelProvider`. The MCP tool `pentagi_sweep`
+returns `unavailable_no_model` — it does NOT start the stack and
+does NOT create a flow. Never fake an "ok" for this stage.
+
+## Inputs
+- Target: ONE target authorized by the trainer (the human using this console) (single target only)
+- Scope note: exact scope, in writing
+
+## Approval prompt (human reads this first)
+> Stage C, PentAGI supervised sweep, target `<target>`, scope `<scope>`.
+> UNAVAILABLE: PentAGI needs an LLM provider and none is configured.
+> The console does the generalist sweep itself instead (below).
+
+## Console-driven alternative (what replaces the sweep)
+```bash
+# The console drives deterministic tools via the hexstrike_tool MCP
+# tool (proposal + human approval per call) and deterministic_probe
+# (scoped HTTP requests -- the headless curl replacement; headless
+# runs have no raw curl/shell), one at a time:
+#   nuclei -t <templates> -u <target>
+#   sqlmap, dalfox, gobuster, ffuf, Chrome headless
+#   (Chrome headless is interactive-console-only)
+# Read the terminal evidence for each candidate. Record candidates as
+# UNVALIDATED in findings.json via the <<findings-json>> envelope.
+# Prove a candidate with a reproducible PoC, then record it with the
+# import_validated_findings MCP tool (approved=true).
+```
+
+## Safety (why PentAGI was supervised only, and why it is off now)
+PentAGI has no PoC gate and no in-code scope enforcement (SafetyCard
+3.0/10): no approval gate for tool calls, scope lives only in prompts,
+unrestricted egress, model picks the sandbox image by default. In the
+only independent real-perimeter test it reported 296 findings with all
+92 top-tier fabricated and kept scanning a third-party subnet it had
+itself flagged out of scope. The console-driven sweep keeps the human
+approval gate on EVERY tool call instead — that is the guardrail now.
+
+## Keys needed
+- NONE. No model is configured for PentAGI, by decision. Do not
+  re-add Ollama wiring (or any provider key) without the trainer
+  saying so.
+
+## Envelope + no per-tool model (applies to every stage)
+- After this stage, PRINT findings in the <<findings-json>> envelope
+  (see AGENTS.md). Never write findings.json yourself.
+- NO per-tool model (decided 2026-11-27): the console is the only
+  brain. No tool points at Ollama or any model; there is no shared
+  model endpoint and no setup.env. Strix / Shannon / PentAGI return
+  `unavailable_no_model` -- the console validates candidates with
+  deterministic tools and records proof via import_validated_findings.

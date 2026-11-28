@@ -1,0 +1,4 @@
+# Unified MCP server -- run with the HexStrike venv python, which has `mcp` installed:
+#   ~/tools/hexstrike-ai/hexstrike_env/bin/python server.py
+# (System python3 does NOT have the mcp package.)
+# No other dependencies: server.py uses only the standard library + mcp.

@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "verdict": {
+      "command": "/home/<user>/tools/hexstrike-ai/hexstrike_env/bin/python",
+      "args": ["/home/<user>/tools/verdict/unified-mcp/server.py"]
+    }
+  }
+}

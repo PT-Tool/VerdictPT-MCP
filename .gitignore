@@ -1,0 +1,18 @@
+# findings, targets, state - never commit
+findings.json
+scope.txt
+stages_state.json
+approvals.log
+reports/
+runs/
+backups/
+# credentials and secrets
+*.env
+*.pem
+*.key
+# logs and caches
+*.log
+__pycache__/
+.mcp.json
+# local machine settings
+.claude/
