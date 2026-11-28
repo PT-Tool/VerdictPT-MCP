@@ -51,7 +51,7 @@ cd VerdictPT-MCP
 python3 -m venv .venv && source .venv/bin/activate
 pip install "mcp<2"
 
-cp -r . /tmp/test-pipeline-impl
+rm -rf /tmp/test-verdict-impl && cp -r . /tmp/test-verdict-impl
 export MCP_TEST_PYTHON=$PWD/.venv/bin/python
 .venv/bin/python unified-mcp/tests/test_mcp_impl.py      # 40 checks
 .venv/bin/python unified-mcp/tests/test_handshake.py     # 28 checks
@@ -67,10 +67,13 @@ node --check verdict-run.mjs && node --check claude-run.mjs
 bash -n verify_setup.sh install_scanners.sh
 ```
 
-CI runs the same checks on every push and PR.
+Run all of these before you open a PR. (A CI workflow that runs them automatically is a welcome contribution.)
 
 ## What makes a good contribution
 
+- **New tools and stages**: the README's [Build on Verdict](README.md#build-on-verdict)
+  section has the gate pattern every target-touching tool follows and the
+  checklist for registering it.
 - **New deterministic probes** (`deterministic_probe` / `hexstrike_tool`
   additions) — the console's PoC toolbox is where validation lives.
 - **Report improvements** — the generator is in `report/`; keep the format
