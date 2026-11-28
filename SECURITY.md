@@ -8,12 +8,11 @@ This project orchestrates real scanners and proof-of-concept exploits. A
 vulnerability in it could be used to attack the machine running it, or to
 redirect a scan at the wrong target. Please report privately:
 
-- Open a GitHub issue titled **"Security: <short summary>"** and describe
-  the issue **without** exploit details or proof-of-concept code. A maintainer
-  will contact you to move the discussion to a private channel.
-- Private vulnerability reporting is not enabled on this repository yet, so
-  please do not look for a "Report a vulnerability" button — use the issue
-  route above.
+- Use **GitHub's private vulnerability reporting**: go to the
+  [Security tab](https://github.com/PT-Tool/VerdictPT-MCP/security) and click
+  **Report a vulnerability**, or open
+  <https://github.com/PT-Tool/VerdictPT-MCP/security/advisories/new> directly.
+  Only the maintainers can see the report.
 
 Include: what the issue is, where it is (file / tool / stage), how it can be
 triggered, and what you think the impact is. A proof of concept against your
