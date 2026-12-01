@@ -1,0 +1,38 @@
+diff --git a/backend/pkg/database/models.go b/backend/pkg/database/models.go
+index 70b62df..ee5e53d 100644
+--- a/backend/pkg/database/models.go
++++ b/backend/pkg/database/models.go
+@@ -422,19 +422,20 @@ func (ns NullPromptType) Value() (driver.Value, error) {
+ type ProviderType string
+ 
+ const (
+-	ProviderTypeOpenai    ProviderType = "openai"
+-	ProviderTypeAnthropic ProviderType = "anthropic"
+-	ProviderTypeGemini    ProviderType = "gemini"
+-	ProviderTypeBedrock   ProviderType = "bedrock"
+-	ProviderTypeOllama    ProviderType = "ollama"
+-	ProviderTypeCustom    ProviderType = "custom"
+-	ProviderTypeDeepseek  ProviderType = "deepseek"
+-	ProviderTypeGlm       ProviderType = "glm"
+-	ProviderTypeKimi      ProviderType = "kimi"
+-	ProviderTypeQwen      ProviderType = "qwen"
+-	ProviderTypeMinimax   ProviderType = "minimax"
+-	ProviderTypeMistral   ProviderType = "mistral"
+-	ProviderTypeXai       ProviderType = "xai"
++	ProviderTypeOpenai     ProviderType = "openai"
++	ProviderTypeAnthropic  ProviderType = "anthropic"
++	ProviderTypeGemini     ProviderType = "gemini"
++	ProviderTypeBedrock    ProviderType = "bedrock"
++	ProviderTypeOllama     ProviderType = "ollama"
++	ProviderTypeCustom     ProviderType = "custom"
++	ProviderTypeDeepseek   ProviderType = "deepseek"
++	ProviderTypeGlm        ProviderType = "glm"
++	ProviderTypeKimi       ProviderType = "kimi"
++	ProviderTypeQwen       ProviderType = "qwen"
++	ProviderTypeMinimax    ProviderType = "minimax"
++	ProviderTypeMistral    ProviderType = "mistral"
++	ProviderTypeXai        ProviderType = "xai"
++	ProviderTypeClaudeCode ProviderType = "claude-code"
+ )
+ 
+ func (e *ProviderType) Scan(src interface{}) error {

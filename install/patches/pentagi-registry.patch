@@ -1,0 +1,32 @@
+diff --git a/backend/pkg/providers/registry.go b/backend/pkg/providers/registry.go
+index 58a85cd..ae821b8 100644
+--- a/backend/pkg/providers/registry.go
++++ b/backend/pkg/providers/registry.go
+@@ -4,6 +4,7 @@ import (
+ 	"pentagi/pkg/config"
+ 	"pentagi/pkg/providers/anthropic"
+ 	"pentagi/pkg/providers/bedrock"
++	"pentagi/pkg/providers/claude-code"
+ 	"pentagi/pkg/providers/custom"
+ 	"pentagi/pkg/providers/deepseek"
+ 	"pentagi/pkg/providers/gemini"
+@@ -62,6 +63,19 @@ var providerRegistry = []registryEntry{
+ 		New:         anthropic.New,
+ 		BuildConfig: fromData(anthropic.BuildProviderConfig),
+ 	},
++	{
++		// Headless Claude Code provider (own-system-only, localhost,
++		// single-user): spawns the official `claude` binary with the user's
++		// own subscription login — no other auth. Enabled only when the
++		// binary is discoverable; the existing providers stay available
++		// as fallback (LLM_FALLBACK_PROVIDER).
++		Type:        provider.ProviderClaudeCode,
++		Name:        provider.DefaultProviderNameClaudeCode,
++		Enabled:     claudecode.Configured,
++		NewConfig:   ignoreConfig(claudecode.DefaultProviderConfig),
++		New:         claudecode.New,
++		BuildConfig: fromData(claudecode.BuildProviderConfig),
++	},
+ 	{
+ 		Type:        provider.ProviderGemini,
+ 		Name:        provider.DefaultProviderNameGemini,

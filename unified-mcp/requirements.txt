@@ -1,0 +1,3 @@
+# Verdict MCP server dependencies. The server itself uses only the standard
+# library plus the MCP SDK. install/setup.sh creates <repo>/.venv from this file.
+mcp<2

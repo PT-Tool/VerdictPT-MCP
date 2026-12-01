@@ -1,0 +1,47 @@
+# findings, targets, state - never commit
+findings.json
+scope.txt
+stages_state.json
+approvals.log
+reports/
+runs/
+backups/
+# credentials and secrets
+*.env
+*.pem
+*.key
+# logs and caches
+*.log
+__pycache__/
+.mcp.json
+# local machine settings
+.claude/
+
+# target, credential and runtime files that live in the working tree (never commit)
+.env
+.env.*
+.target-*
+.pentagi-*
+.redamon-*
+registries/
+scratchpad-*/
+hexstrike.log*
+*.lock
+.running.guard
+*.bak*
+*.pre-*
+*.tmp
+report/assets/
+commandcode-headless/.mcp.json
+
+# generated per machine by install/setup.sh (never committed)
+opencode.json
+.commandcode/
+redamon-ready.txt
+.venv/
+runtime/playwright/node_modules/
+
+# dated internal planning notes and a file that quotes local logins: kept on the working copy only
+*_2026-*.md
+BENCHMARK_PLAN.md
+neo4j-admin-reset.md

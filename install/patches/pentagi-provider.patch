@@ -1,0 +1,41 @@
+diff --git a/backend/pkg/providers/provider/provider.go b/backend/pkg/providers/provider/provider.go
+index 9f2b9b0..4201aca 100644
+--- a/backend/pkg/providers/provider/provider.go
++++ b/backend/pkg/providers/provider/provider.go
+@@ -31,7 +31,7 @@ func (p ProviderType) String() string {
+ // Custom fronts behind LLM_SERVER_URL.
+ func (p ProviderType) ReasoningProvider() reasoning.Provider {
+ 	switch p {
+-	case ProviderAnthropic:
++	case ProviderAnthropic, ProviderClaudeCode:
+ 		return reasoning.ProviderAnthropic
+ 	case ProviderBedrock:
+ 		return reasoning.ProviderBedrock
+@@ -50,6 +50,11 @@ func (p ProviderType) ReasoningProvider() reasoning.Provider {
+ const (
+ 	ProviderOpenAI    ProviderType = "openai"
+ 	ProviderAnthropic ProviderType = "anthropic"
++	// ProviderClaudeCode is the headless Claude Code provider: it spawns the
++	// official `claude` binary with the user's own subscription login
++	// (own-system-only, localhost, single-user scope). See
++	// backend/pkg/providers/claude-code/README.md.
++	ProviderClaudeCode ProviderType = "claude-code"
+ 	ProviderGemini    ProviderType = "gemini"
+ 	ProviderBedrock   ProviderType = "bedrock"
+ 	ProviderOllama    ProviderType = "ollama"
+@@ -68,6 +73,7 @@ const (
+ var AllProviderTypes = ProvidersListTypes{
+ 	ProviderOpenAI,
+ 	ProviderAnthropic,
++	ProviderClaudeCode,
+ 	ProviderGemini,
+ 	ProviderBedrock,
+ 	ProviderOllama,
+@@ -90,6 +96,7 @@ func (p ProviderName) String() string {
+ const (
+ 	DefaultProviderNameOpenAI    ProviderName = ProviderName(ProviderOpenAI)
+ 	DefaultProviderNameAnthropic ProviderName = ProviderName(ProviderAnthropic)
++	DefaultProviderNameClaudeCode ProviderName = ProviderName(ProviderClaudeCode)
+ 	DefaultProviderNameGemini    ProviderName = ProviderName(ProviderGemini)
+ 	DefaultProviderNameBedrock   ProviderName = ProviderName(ProviderBedrock)
+ 	DefaultProviderNameOllama    ProviderName = ProviderName(ProviderOllama)

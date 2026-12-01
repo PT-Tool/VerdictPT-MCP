@@ -1,0 +1,59 @@
+diff --git a/hexstrike_server.py b/hexstrike_server.py
+index baa5db4..cfc711a 100644
+--- a/hexstrike_server.py
++++ b/hexstrike_server.py
+@@ -21,6 +21,7 @@ Framework: FastMCP integration for AI agent communication
+ import argparse
+ import json
+ import logging
++import logging.handlers
+ import os
+ import subprocess
+ import sys
+@@ -71,13 +72,16 @@ from mitmproxy.options import Options as MitmOptions
+ 
+ # Configure logging with fallback for permission issues
+ try:
++    # 2026-11-30: the file is capped (20 MB x 3 files); stdout only carries WARNING
++    # and up, so the server's stdout capture no longer grows with INFO traffic.
++    _hs_file_handler = logging.handlers.RotatingFileHandler(
++        'hexstrike.log', maxBytes=20 * 1024 * 1024, backupCount=2)
++    _hs_stdout_handler = logging.StreamHandler(sys.stdout)
++    _hs_stdout_handler.setLevel(logging.WARNING)
+     logging.basicConfig(
+         level=logging.INFO,
+         format='%(asctime)s - %(name)s - %(levelname)s - %(message)s',
+-        handlers=[
+-            logging.StreamHandler(sys.stdout),
+-            logging.FileHandler('hexstrike.log')
+-        ]
++        handlers=[_hs_stdout_handler, _hs_file_handler]
+     )
+ except PermissionError:
+     # Fallback to console-only logging if file creation fails
+@@ -6661,7 +6665,7 @@ def setup_logging():
+ 
+ # Configuration (using existing API_PORT from top of file)
+ DEBUG_MODE = os.environ.get("DEBUG_MODE", "0").lower() in ("1", "true", "yes", "y")
+-COMMAND_TIMEOUT = 300  # 5 minutes default timeout
++COMMAND_TIMEOUT = 1800  # 30 minutes (2026-11-28: broad nuclei runs over ~14k templates exceed 300s; the MCP client waits 1900s, so the server must allow more than the client waits)
+ CACHE_SIZE = 1000
+ CACHE_TTL = 3600  # 1 hour
+ 
+@@ -9095,11 +9099,13 @@ def health_check():
+     )
+     tools_status = {}
+ 
++    # 2026-11-30: PATH lookup in-process (shutil.which), not a `which` subprocess
++    # per tool per call. The old path cached only successes, so every missing tool
++    # was re-run and logged on every health check (about 23% of the server log).
+     for tool in all_tools:
+         try:
+-            result = execute_command(f"which {tool}", use_cache=True)
+-            tools_status[tool] = result["success"]
+-        except:
++            tools_status[tool] = shutil.which(tool) is not None
++        except Exception:
+             tools_status[tool] = False
+ 
+     all_essential_tools_available = all(tools_status[tool] for tool in essential_tools)

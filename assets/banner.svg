@@ -1,0 +1,128 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="600" viewBox="0 0 1280 600" role="img" aria-labelledby="bt bd">
+<title id="bt">Verdict: human-gated AI pentesting over MCP</title>
+<desc id="bd">You approve every action. Your AI console (Claude Code, OpenCode or Command Code) drives the Verdict MCP server with 22 tools, which runs RedAmon, Deep Eye, PentAGI, Shannon, Strix, HexStrike, GVM and 19 CLI scanners through seven gated stages, recon to report. The report separates findings proven with a PoC from unvalidated candidates. Zero API keys.</desc>
+<style>
+.s{font-family:'Segoe UI',Inter,-apple-system,BlinkMacSystemFont,Roboto,Helvetica,Arial,sans-serif} .m{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,'Liberation Mono',monospace}
+.flow{stroke-dasharray:6 8;animation:dash 1.2s linear infinite}
+@keyframes dash{to{stroke-dashoffset:-28}}
+.pulse{animation:pulse 2.4s ease-in-out infinite;transform-origin:center;transform-box:fill-box}
+@keyframes pulse{0%,100%{opacity:.35;transform:scale(1)}50%{opacity:.9;transform:scale(1.015)}}
+.st{animation:st 9.8s linear infinite}
+@keyframes st{0%,8%{fill-opacity:1}14%,100%{fill-opacity:.0}}
+@media (prefers-reduced-motion:reduce){.flow,.pulse,.st{animation:none!important}.st{fill-opacity:0}}
+</style>
+<defs><pattern id="grid" width="32" height="32" patternUnits="userSpaceOnUse"><path d="M32 0H0V32" fill="none" stroke="#12254A" stroke-width="1"/></pattern><radialGradient id="glow1" cx="18%" cy="22%" r="45%"><stop offset="0" stop-color="#22D3EE" stop-opacity=".16"/><stop offset="1" stop-color="#22D3EE" stop-opacity="0"/></radialGradient><radialGradient id="glow2" cx="88%" cy="85%" r="45%"><stop offset="0" stop-color="#A78BFA" stop-opacity=".14"/><stop offset="1" stop-color="#A78BFA" stop-opacity="0"/></radialGradient><linearGradient id="edge" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#22D3EE" stop-opacity=".7"/><stop offset="1" stop-color="#A78BFA" stop-opacity=".5"/></linearGradient><linearGradient id="word" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#FFFFFF"/><stop offset="1" stop-color="#22D3EE"/></linearGradient><linearGradient id="node" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#0F2142"/><stop offset="1" stop-color="#0A1730"/></linearGradient><marker id="arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z" fill="#22D3EE"/></marker></defs>
+<rect width="1280" height="600" rx="18" fill="#060D1B"/>
+<rect width="1280" height="600" rx="18" fill="url(#grid)" opacity=".55"/>
+<rect width="1280" height="600" rx="18" fill="url(#glow1)"/>
+<rect width="1280" height="600" rx="18" fill="url(#glow2)"/>
+<rect x="1" y="1" width="1278" height="598" rx="17" fill="none" stroke="url(#edge)" stroke-width="2"/>
+<text class="m" x="64" y="70" fill="#22D3EE" font-size="14" letter-spacing="2.5">OPEN SOURCE  ·  MCP SERVER  ·  HUMAN-IN-THE-LOOP</text>
+<text class="s" x="60" y="146" fill="url(#word)" font-size="84" font-weight="800" letter-spacing="6">VERDICT</text>
+<text class="s" x="64" y="190" fill="#E2E8F0" font-size="25" font-weight="600">The AI console is the pentester. <tspan fill="#22D3EE">You are the approver.</tspan></text>
+<text class="s" x="64" y="224" fill="#94A3B8" font-size="17">Recon → proof-of-concept → report. Every action is proposed first and runs only on your yes.</text>
+<rect x="900" y="52" width="150" height="74" rx="12" fill="url(#node)" stroke="#1E3A5F"/>
+<text class="s" x="918" y="94" fill="#22D3EE" font-size="34" font-weight="800">22</text>
+<text class="s" x="918" y="114" fill="#94A3B8" font-size="13.5">MCP tools</text>
+<rect x="1064" y="52" width="150" height="74" rx="12" fill="url(#node)" stroke="#1E3A5F"/>
+<text class="s" x="1082" y="94" fill="#22D3EE" font-size="34" font-weight="800">7</text>
+<text class="s" x="1082" y="114" fill="#94A3B8" font-size="13.5">gated stages</text>
+<rect x="900" y="140" width="150" height="74" rx="12" fill="url(#node)" stroke="#1E3A5F"/>
+<text class="s" x="918" y="182" fill="#22D3EE" font-size="34" font-weight="800">25+</text>
+<text class="s" x="918" y="202" fill="#94A3B8" font-size="13.5">security tools</text>
+<rect x="1064" y="140" width="150" height="74" rx="12" fill="url(#node)" stroke="#1E3A5F"/>
+<text class="s" x="1082" y="182" fill="#4ADE80" font-size="34" font-weight="800">0</text>
+<text class="s" x="1082" y="202" fill="#94A3B8" font-size="13.5">API keys</text>
+<line x1="258" y1="353.0" x2="281" y2="353.0" stroke="#1E3A5F" stroke-width="2"/>
+<line class="flow" x1="258" y1="353.0" x2="281" y2="353.0" stroke="#22D3EE" stroke-width="2" marker-end="url(#arr)"/>
+<line x1="505" y1="353.0" x2="528" y2="353.0" stroke="#1E3A5F" stroke-width="2"/>
+<line class="flow" x1="505" y1="353.0" x2="528" y2="353.0" stroke="#22D3EE" stroke-width="2" marker-end="url(#arr)"/>
+<line x1="752" y1="353.0" x2="775" y2="353.0" stroke="#1E3A5F" stroke-width="2"/>
+<line class="flow" x1="752" y1="353.0" x2="775" y2="353.0" stroke="#22D3EE" stroke-width="2" marker-end="url(#arr)"/>
+<line x1="999" y1="353.0" x2="1022" y2="353.0" stroke="#1E3A5F" stroke-width="2"/>
+<line class="flow" x1="999" y1="353.0" x2="1022" y2="353.0" stroke="#22D3EE" stroke-width="2" marker-end="url(#arr)"/>
+<text class="m" x="270.5" y="343.0" text-anchor="middle" fill="#4ADE80" font-size="13" font-weight="700">y</text>
+<text class="m" x="517.5" y="343.0" text-anchor="middle" fill="#64748B" font-size="12">MCP</text>
+<text class="m" x="764.5" y="343.0" text-anchor="middle" fill="#64748B" font-size="12">CLI</text>
+<text class="m" x="1011.5" y="343.0" text-anchor="middle" fill="#64748B" font-size="12">PoC</text>
+<rect class="pulse" x="36" y="274" width="222" height="158" rx="16" fill="none" stroke="#4ADE80" stroke-width="2"/>
+<rect x="40" y="278" width="214" height="150" rx="14" fill="url(#node)" stroke="#4ADE80" stroke-opacity=".65" stroke-width="1.5"/>
+<circle cx="70" cy="304" r="6" fill="none" stroke="#4ADE80" stroke-width="2"/><path d="M58 322c0-8 5-11 12-11s12 3 12 11" fill="none" stroke="#4ADE80" stroke-width="2" stroke-linecap="round"/>
+<text class="s" x="96" y="309" fill="#E2E8F0" font-size="16" font-weight="700" letter-spacing="1">YOU</text>
+<text class="s" x="96" y="327" fill="#4ADE80" font-size="12.5">approver</text>
+<line x1="56" y1="342" x2="238" y2="342" stroke="#1E3A5F"/>
+<text class="s" x="58" y="366" fill="#94A3B8" font-size="13.5">Read the exact proposal:</text>
+<text class="s" x="58" y="388" fill="#94A3B8" font-size="13.5">target · tool · command</text>
+<text class="s" x="58" y="410" fill="#4ADE80" font-size="13.5">then  y / N</text>
+<rect x="287" y="278" width="214" height="150" rx="14" fill="url(#node)" stroke="#22D3EE" stroke-opacity=".65" stroke-width="1.5"/>
+<rect x="305" y="296" width="26" height="22" rx="4" fill="none" stroke="#22D3EE" stroke-width="2"/><path d="M311 304l5 4-5 4M319 313h7" fill="none" stroke="#22D3EE" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+<text class="s" x="343" y="309" fill="#E2E8F0" font-size="16" font-weight="700" letter-spacing="1">AI CONSOLE</text>
+<text class="s" x="343" y="327" fill="#22D3EE" font-size="12.5">the only brain</text>
+<line x1="303" y1="342" x2="485" y2="342" stroke="#1E3A5F"/>
+<text class="s" x="305" y="366" fill="#94A3B8" font-size="13.5">Claude Code</text>
+<text class="s" x="305" y="388" fill="#94A3B8" font-size="13.5">OpenCode</text>
+<text class="s" x="305" y="410" fill="#94A3B8" font-size="13.5">Command Code</text>
+<rect x="534" y="278" width="214" height="150" rx="14" fill="url(#node)" stroke="#22D3EE" stroke-opacity=".65" stroke-width="1.5"/>
+<path d="M565 295l12 7v14l-12 7-12-7V302z" fill="none" stroke="#22D3EE" stroke-width="2" stroke-linejoin="round"/><circle cx="565" cy="309" r="4" fill="#22D3EE"/>
+<text class="s" x="590" y="309" fill="#E2E8F0" font-size="16" font-weight="700" letter-spacing="1">VERDICT MCP</text>
+<text class="s" x="590" y="327" fill="#22D3EE" font-size="12.5">22 gated tools</text>
+<line x1="550" y1="342" x2="732" y2="342" stroke="#1E3A5F"/>
+<text class="s" x="552" y="366" fill="#94A3B8" font-size="13.5">scope gate  ·  stage gate</text>
+<text class="s" x="552" y="388" fill="#94A3B8" font-size="13.5">approval log</text>
+<text class="s" x="552" y="410" fill="#94A3B8" font-size="13.5">envelope validator</text>
+<rect x="781" y="278" width="214" height="150" rx="14" fill="url(#node)" stroke="#22D3EE" stroke-opacity=".65" stroke-width="1.5"/>
+<rect x="799" y="296" width="6" height="6" rx="1.5" fill="#22D3EE" fill-opacity="1"/><rect x="799" y="305" width="6" height="6" rx="1.5" fill="#22D3EE" fill-opacity="0.45"/><rect x="799" y="314" width="6" height="6" rx="1.5" fill="#22D3EE" fill-opacity="1"/><rect x="808" y="296" width="6" height="6" rx="1.5" fill="#22D3EE" fill-opacity="0.45"/><rect x="808" y="305" width="6" height="6" rx="1.5" fill="#22D3EE" fill-opacity="1"/><rect x="808" y="314" width="6" height="6" rx="1.5" fill="#22D3EE" fill-opacity="0.45"/><rect x="817" y="296" width="6" height="6" rx="1.5" fill="#22D3EE" fill-opacity="1"/><rect x="817" y="305" width="6" height="6" rx="1.5" fill="#22D3EE" fill-opacity="0.45"/><rect x="817" y="314" width="6" height="6" rx="1.5" fill="#22D3EE" fill-opacity="1"/>
+<text class="s" x="837" y="309" fill="#E2E8F0" font-size="16" font-weight="700" letter-spacing="1">ARSENAL</text>
+<text class="s" x="837" y="327" fill="#22D3EE" font-size="12.5">deterministic tools</text>
+<line x1="797" y1="342" x2="979" y2="342" stroke="#1E3A5F"/>
+<text class="s" x="799" y="366" fill="#94A3B8" font-size="13.5">RedAmon · Deep Eye · PentAGI</text>
+<text class="s" x="799" y="388" fill="#94A3B8" font-size="13.5">Shannon · Strix · GVM</text>
+<text class="s" x="799" y="410" fill="#94A3B8" font-size="13.5">nmap nuclei sqlmap ffuf +15</text>
+<rect x="1028" y="278" width="214" height="150" rx="14" fill="url(#node)" stroke="#A78BFA" stroke-opacity=".65" stroke-width="1.5"/>
+<path d="M1048 295h14l7 7v19H1048z" fill="none" stroke="#A78BFA" stroke-width="2" stroke-linejoin="round"/><path d="M1053 310l3 3 6-7" fill="none" stroke="#A78BFA" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+<text class="s" x="1084" y="309" fill="#E2E8F0" font-size="16" font-weight="700" letter-spacing="1">REPORT</text>
+<text class="s" x="1084" y="327" fill="#A78BFA" font-size="12.5">proof, not claims</text>
+<line x1="1044" y1="342" x2="1226" y2="342" stroke="#1E3A5F"/>
+<text class="s" x="1046" y="366" fill="#4ADE80" font-size="13.5">✓ validated, with PoC</text>
+<text class="s" x="1046" y="388" fill="#FBBF24" font-size="13.5">⚠ unvalidated, labeled</text>
+<text class="s" x="1046" y="410" fill="#94A3B8" font-size="13.5">fix-PR draft for review</text>
+<text class="m" x="64" y="472" fill="#64748B" font-size="12.5" letter-spacing="2">SEVEN GATED STAGES · IN ORDER · NEVER SKIPPED SILENTLY</text>
+<line x1="81.0" y1="510" x2="1199.0" y2="510" stroke="#1E3A5F" stroke-width="2"/>
+<rect x="61.0" y="488" width="150" height="44" rx="22" fill="#0B1830" stroke="#1E3A5F"/>
+<rect class="st" style="animation-delay:0.0s" x="61.0" y="488" width="150" height="44" rx="22" fill="#22D3EE" fill-opacity="0" opacity=".18"/>
+<circle cx="83.0" cy="510" r="13" fill="#22D3EE" fill-opacity=".14" stroke="#22D3EE" stroke-width="1.5"/>
+<text class="s" x="83.0" y="515" text-anchor="middle" fill="#22D3EE" font-size="14" font-weight="800">A</text>
+<text class="s" x="105.0" y="515" fill="#E2E8F0" font-size="14.5" font-weight="600">Recon</text>
+<rect x="229.0" y="488" width="150" height="44" rx="22" fill="#0B1830" stroke="#1E3A5F"/>
+<rect class="st" style="animation-delay:1.4s" x="229.0" y="488" width="150" height="44" rx="22" fill="#22D3EE" fill-opacity="0" opacity=".18"/>
+<circle cx="251.0" cy="510" r="13" fill="#22D3EE" fill-opacity=".14" stroke="#22D3EE" stroke-width="1.5"/>
+<text class="s" x="251.0" y="515" text-anchor="middle" fill="#22D3EE" font-size="14" font-weight="800">B</text>
+<text class="s" x="273.0" y="515" fill="#E2E8F0" font-size="14.5" font-weight="600">Discovery</text>
+<rect x="397.0" y="488" width="150" height="44" rx="22" fill="#0B1830" stroke="#1E3A5F"/>
+<rect class="st" style="animation-delay:2.8s" x="397.0" y="488" width="150" height="44" rx="22" fill="#22D3EE" fill-opacity="0" opacity=".18"/>
+<circle cx="419.0" cy="510" r="13" fill="#22D3EE" fill-opacity=".14" stroke="#22D3EE" stroke-width="1.5"/>
+<text class="s" x="419.0" y="515" text-anchor="middle" fill="#22D3EE" font-size="14" font-weight="800">C</text>
+<text class="s" x="441.0" y="515" fill="#E2E8F0" font-size="14.5" font-weight="600">Sweep</text>
+<rect x="565.0" y="488" width="150" height="44" rx="22" fill="#0B1830" stroke="#1E3A5F"/>
+<rect class="st" style="animation-delay:4.2s" x="565.0" y="488" width="150" height="44" rx="22" fill="#22D3EE" fill-opacity="0" opacity=".18"/>
+<circle cx="587.0" cy="510" r="13" fill="#22D3EE" fill-opacity=".14" stroke="#22D3EE" stroke-width="1.5"/>
+<text class="s" x="587.0" y="515" text-anchor="middle" fill="#22D3EE" font-size="14" font-weight="800">D</text>
+<text class="s" x="609.0" y="515" fill="#E2E8F0" font-size="14.5" font-weight="600">White-box</text>
+<rect x="733.0" y="488" width="150" height="44" rx="22" fill="#0B1830" stroke="#1E3A5F"/>
+<rect class="st" style="animation-delay:5.6s" x="733.0" y="488" width="150" height="44" rx="22" fill="#22D3EE" fill-opacity="0" opacity=".18"/>
+<circle cx="755.0" cy="510" r="13" fill="#22D3EE" fill-opacity=".14" stroke="#22D3EE" stroke-width="1.5"/>
+<text class="s" x="755.0" y="515" text-anchor="middle" fill="#22D3EE" font-size="14" font-weight="800">E</text>
+<text class="s" x="777.0" y="515" fill="#E2E8F0" font-size="14.5" font-weight="600">Validation</text>
+<rect x="901.0" y="488" width="150" height="44" rx="22" fill="#0B1830" stroke="#1E3A5F"/>
+<rect class="st" style="animation-delay:7.0s" x="901.0" y="488" width="150" height="44" rx="22" fill="#22D3EE" fill-opacity="0" opacity=".18"/>
+<circle cx="923.0" cy="510" r="13" fill="#22D3EE" fill-opacity=".14" stroke="#22D3EE" stroke-width="1.5"/>
+<text class="s" x="923.0" y="515" text-anchor="middle" fill="#22D3EE" font-size="14" font-weight="800">F</text>
+<text class="s" x="945.0" y="515" fill="#E2E8F0" font-size="14.5" font-weight="600">Triage</text>
+<rect x="1069.0" y="488" width="150" height="44" rx="22" fill="#0B1830" stroke="#1E3A5F"/>
+<rect class="st" style="animation-delay:8.4s" x="1069.0" y="488" width="150" height="44" rx="22" fill="#22D3EE" fill-opacity="0" opacity=".18"/>
+<circle cx="1091.0" cy="510" r="13" fill="#22D3EE" fill-opacity=".14" stroke="#22D3EE" stroke-width="1.5"/>
+<text class="s" x="1091.0" y="515" text-anchor="middle" fill="#22D3EE" font-size="14" font-weight="800">G</text>
+<text class="s" x="1113.0" y="515" fill="#E2E8F0" font-size="14.5" font-weight="600">Report</text>
+<text class="m" x="64" y="576" fill="#64748B" font-size="12.5">github.com/PT-Tool/VerdictPT-MCP</text>
+<text class="m" x="1216" y="576" text-anchor="end" fill="#64748B" font-size="12.5">MIT · only test what you are authorized to test</text>
+</svg>

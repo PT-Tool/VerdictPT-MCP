@@ -1,0 +1,383 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Security Assessment Report — $PAGE_TITLE</title>
+<style>
+:root{
+  --ink:#0B1120; --ink-2:#1E293B; --body:#334155; --muted:#64748B;
+  --line:#E2E8F0; --bg:#F8FAFC; --paper:#ffffff;
+  --accent:#1A56DB; --accent-2:#0EA5E9;
+  --critical:#DC2626; --high:#EA580C; --medium:#D97706; --low:#16A34A; --info:#2563EB;
+  --radius:10px;
+}
+*{box-sizing:border-box}
+html{-webkit-text-size-adjust:100%}
+body{
+  margin:0; background:#eef2f7; color:var(--body);
+  font-family:"Inter","Segoe UI",Roboto,-apple-system,BlinkMacSystemFont,Helvetica,Arial,sans-serif;
+  line-height:1.62; font-size:15px;
+}
+.page{max-width:1080px;margin:0 auto;background:var(--paper);
+  box-shadow:0 10px 40px rgba(15,23,42,.10);}
+.sheet{padding:56px 64px}
+.muted{color:var(--muted)}
+.anchor-off{display:none}
+.lead{font-size:16px}
+p{margin:0 0 14px}
+a{color:var(--accent);text-decoration:none}
+
+/* ── Cover ───────────────────────────────────────────────── */
+.cover{position:relative;background:
+  radial-gradient(1200px 500px at 85% -10%,rgba(14,165,233,.25),transparent 60%),
+  linear-gradient(160deg,#0B1120 0%,#0f1b33 60%,#0b1730 100%);
+  color:#fff;padding:72px 64px 56px;overflow:hidden}
+.cover::after{content:"";position:absolute;inset:auto -10% -40% auto;width:520px;height:520px;
+  border-radius:50%;background:radial-gradient(circle,rgba(26,86,219,.35),transparent 70%)}
+.cover .kicker{letter-spacing:.22em;text-transform:uppercase;font-size:12px;
+  color:#93C5FD;font-weight:700;margin-bottom:18px}
+.cover h1{font-size:44px;line-height:1.08;margin:0 0 12px;font-weight:800;letter-spacing:-.5px}
+.cover .subtitle{font-size:17px;color:#CBD5E1;max-width:620px;margin-bottom:34px}
+.cover .rule{height:4px;width:220px;background:linear-gradient(90deg,var(--accent),var(--accent-2));margin:0 0 34px;border-radius:2px}
+.cover-grid{display:flex;flex-wrap:wrap;gap:14px;margin-bottom:30px;position:relative;z-index:1}
+.cover-stat{flex:1 1 150px;background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.12);
+  border-radius:var(--radius);padding:16px 18px}
+.cover-stat b{display:block;font-size:30px;font-weight:800;color:#fff;line-height:1.1}
+.cover-stat span{font-size:11px;text-transform:uppercase;letter-spacing:.12em;color:#93A4BD;font-weight:700}
+.cover-meta{width:100%;border-collapse:collapse;position:relative;z-index:1}
+.cover-meta td{padding:12px 0;border-bottom:1px solid rgba(255,255,255,.10);color:#E2E8F0;font-size:14px}
+.cover-meta td:first-child{width:200px;color:#93A4BD;text-transform:uppercase;letter-spacing:.08em;font-size:11px;font-weight:700}
+.classification{display:inline-block;margin-top:26px;padding:7px 14px;border-radius:999px;
+  background:rgba(220,38,38,.16);border:1px solid rgba(248,113,113,.5);color:#FCA5A5;
+  font-size:11px;font-weight:800;letter-spacing:.16em;text-transform:uppercase}
+
+/* ── Section chrome ──────────────────────────────────────── */
+.section-header{display:flex;align-items:center;gap:14px;color:var(--ink);
+  font-size:24px;font-weight:800;letter-spacing:-.3px;margin:54px 0 20px;
+  padding-bottom:12px;border-bottom:2px solid var(--line)}
+.section-header .sec-no{flex:0 0 auto;font-size:14px;font-weight:800;color:#fff;
+  background:linear-gradient(135deg,var(--accent),var(--accent-2));padding:6px 12px;border-radius:8px}
+h3{color:var(--ink);font-size:18px;font-weight:750;margin:28px 0 12px}
+h4{color:var(--ink-2);font-size:14px;font-weight:800;text-transform:uppercase;
+  letter-spacing:.08em;margin:22px 0 8px}
+.eyebrow{font-size:11px;letter-spacing:.16em;text-transform:uppercase;color:var(--muted);
+  font-weight:800;margin:0 0 8px}
+
+/* ── Executive stats ─────────────────────────────────────── */
+.exec-stats-grid{display:flex;flex-wrap:wrap;gap:12px;margin:8px 0 22px}
+.exec-stat-box{flex:1 1 160px;background:var(--bg);border:1px solid var(--line);
+  border-radius:var(--radius);padding:20px 16px;text-align:center}
+.exec-stat-box:last-child{background:rgba(26,86,219,.06);border-color:#c7d7f6}
+.exec-stat-label{display:block;font-size:10.5px;text-transform:uppercase;letter-spacing:.1em;
+  font-weight:800;color:var(--muted);margin-bottom:8px}
+.exec-stat-value{font-size:30px;font-weight:800;color:var(--accent);line-height:1}
+.stat-unit{font-size:12px;font-weight:600;color:var(--muted)}
+.risk-rating-banner{background:var(--bg);border:1px solid var(--line);border-left:4px solid var(--accent);
+  border-radius:8px;padding:14px 18px;font-weight:600;margin-bottom:14px;color:var(--ink-2)}
+.risk-rating-banner.warn{border-left-color:var(--medium);background:#fffbeb}
+
+/* ── Tables ──────────────────────────────────────────────── */
+table.grid,.doc-table{width:100%;border-collapse:collapse;margin:10px 0 24px;font-size:13.5px}
+table.grid th,.grid td,.doc-table th,.doc-table td{border:1px solid var(--line);padding:10px 12px;text-align:left;vertical-align:top}
+table.grid thead th{background:#0f1b33;color:#fff;font-size:11px;text-transform:uppercase;letter-spacing:.06em}
+table.grid tbody tr:nth-child(even){background:#fbfcfe}
+.doc-table caption{text-align:left;font-weight:800;color:var(--ink);font-size:16px;padding:0 0 10px}
+.doc-table th{width:34%;background:var(--bg);color:var(--ink-2);font-weight:700}
+.toc{list-style:none;padding:0;margin:6px 0 22px}
+.toc li{display:flex;gap:16px;padding:7px 0;border-bottom:1px dashed var(--line)}
+.toc-no{flex:0 0 46px;font-weight:800;color:var(--accent)}
+.toc-title{font-weight:600;color:var(--ink-2)}
+.toc.figures li{display:list-item;border:none;padding:5px 0;color:var(--body)}
+.ol.tight{margin:6px 0 18px;padding-left:20px}
+
+/* ── Findings ────────────────────────────────────────────── */
+.finding-card{border:1px solid var(--line);border-radius:var(--radius);margin:0 0 32px;overflow:hidden;
+  box-shadow:0 2px 10px rgba(15,23,42,.04)}
+.finding-head{display:flex;justify-content:space-between;align-items:center;gap:13px;
+  background:linear-gradient(135deg,#0f1b33,#132347);color:#fff;padding:14px 20px}
+.finding-num{font-weight:800;letter-spacing:.06em;font-size:13px}
+.finding-fid{font-size:12px;color:#93C5FD;font-weight:800;letter-spacing:.1em}
+.finding-body{padding:22px 22px 6px}
+.finding-title{font-size:21px;font-weight:800;color:var(--ink);margin:0 0 12px;line-height:1.25}
+.badges{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 18px}
+.badge{display:inline-flex;align-items:center;gap:6px;padding:5px 11px;border-radius:999px;
+  font-size:11.5px;font-weight:800;border:1px solid var(--line);background:var(--bg);color:var(--ink-2)}
+.badge.sev-critical{background:#fef2f2;border-color:#fecaca;color:var(--critical)}
+.badge.sev-high{background:#fff7ed;border-color:#fed7aa;color:var(--high)}
+.badge.sev-medium{background:#fffbeb;border-color:#fde68a;color:var(--medium)}
+.badge.sev-low{background:#f0fdf4;border-color:#bbf7d0;color:var(--low)}
+.badge.sev-info{background:#eff6ff;border-color:#bfdbfe;color:var(--info)}
+.field-table{width:100%;border-collapse:collapse;margin:0 0 10px;font-size:13.5px}
+.field-table th,.field-table td{border:1px solid var(--line);padding:9px 12px;text-align:left;vertical-align:top}
+.field-table th{width:24%;background:var(--bg);color:var(--ink-2);font-weight:700}
+.mono{font-family:"SFMono-Regular",Consolas,"Liberation Mono",Menlo,monospace;font-size:12.5px}
+
+/* ── Code / evidence ─────────────────────────────────────── */
+pre,.code-snippet{background:#0b1220;color:#e2e8f0;border-radius:8px;padding:16px 18px;
+  overflow:auto;font-family:"SFMono-Regular",Consolas,"Liberation Mono",Menlo,monospace;
+  font-size:12.3px;line-height:1.55;white-space:pre-wrap;word-break:break-word;margin:8px 0 18px}
+.code-wrap{position:relative;margin:10px 0 20px}
+.code-wrap .copy-btn{position:absolute;top:10px;right:10px;z-index:2;background:#1e293b;color:#cbd5e1;
+  border:1px solid #334155;border-radius:6px;padding:4px 10px;font-size:11px;font-weight:700;cursor:pointer}
+.code-wrap .copy-btn:hover{background:#334155}
+.evidence-steps{background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:16px 18px;margin:8px 0 18px}
+.evidence-steps h4{margin-top:0}
+.tech-step{padding:6px 0;border-bottom:1px dashed var(--line)}
+.tech-step:last-child{border-bottom:none}
+.poc-banner{background:#7f1d1d;color:#fecaca;font-weight:800;letter-spacing:.08em;
+  text-transform:uppercase;font-size:11px;padding:6px 12px;border-radius:6px;display:inline-block;margin-bottom:8px}
+
+/* ── Figures ─────────────────────────────────────────────── */
+.figure{margin:18px 0 26px;padding:16px;border:1px solid var(--line);border-radius:var(--radius);background:#fbfcfe}
+.figure img{width:100%;height:auto;border-radius:6px;border:1px solid var(--line);display:block}
+.figure figcaption{font-size:12.5px;color:var(--muted);margin-top:10px}
+.fig-no{font-weight:800;color:var(--ink-2)}
+.arch{display:flex;align-items:stretch;gap:10px;flex-wrap:wrap;margin-bottom:14px}
+.arch-col{flex:1 1 150px}
+.arch-arrow{align-self:center;font-size:22px;color:#94a3b8}
+.arch-box{border:1px solid var(--line);border-radius:8px;padding:12px 14px;background:#fff;
+  display:flex;flex-direction:column;gap:3px;height:100%}
+.arch-box strong{color:var(--ink);font-size:13.5px}
+.arch-box small{color:var(--muted);font-size:11.5px}
+.arch-tag{font-size:9.5px;letter-spacing:.12em;text-transform:uppercase;font-weight:800;color:var(--accent)}
+.arch-box.untrusted{border-top:3px solid var(--high)}
+.arch-box.edge{border-top:3px solid var(--accent)}
+.arch-box.app{border-top:3px solid var(--accent-2)}
+.arch-box.data{border-top:3px solid var(--low)}
+.arch-box.integration{border-top:3px solid var(--medium)}
+.arch-box.finding{border-top:3px solid var(--critical)}
+.arch-side{display:flex;gap:10px;flex-wrap:wrap;margin:10px 0 0}
+.arch-side .arch-box{flex:1 1 200px}
+
+/* ── Risk matrix ─────────────────────────────────────────── */
+.risk-matrix{overflow-x:auto}
+table.matrix{border-collapse:collapse;width:100%;font-size:12px}
+table.matrix th,table.matrix td{border:1px solid var(--line);padding:14px 10px;text-align:center;vertical-align:middle}
+table.matrix thead th{background:var(--bg);color:var(--ink-2);font-size:10.5px;text-transform:uppercase;letter-spacing:.05em}
+table.matrix tbody th{background:var(--bg);color:var(--ink-2);text-align:left;width:110px}
+table.matrix td.hot{background:#fef2f2}
+table.matrix td.warm{background:#fff7ed}
+.chip{display:inline-block;background:var(--ink);color:#fff;border-radius:999px;
+  padding:2px 8px;font-size:10.5px;font-weight:800;margin:2px}
+.risk-axis-y{font-size:10.5px;font-weight:800;letter-spacing:.1em;color:var(--muted);margin-bottom:6px}
+.risk-axis-x{text-align:right;font-size:10.5px;font-weight:800;letter-spacing:.1em;color:var(--muted);margin-top:6px}
+
+/* ── Attack chains ───────────────────────────────────────── */
+.chain{display:flex;flex-direction:column;gap:8px}
+.chain-step{display:flex;gap:12px;align-items:flex-start;background:#fff;border:1px solid var(--line);
+  border-radius:8px;padding:10px 12px}
+.chain-n{flex:0 0 26px;height:26px;border-radius:50%;background:var(--accent);color:#fff;
+  display:flex;align-items:center;justify-content:center;font-weight:800;font-size:12px}
+.chain-step strong{color:var(--ink);display:block;font-size:13px}
+.chain-step small{color:var(--muted);font-size:11.5px}
+
+/* ── Severity text ───────────────────────────────────────── */
+.sev-critical{color:var(--critical);font-weight:800}
+.sev-high{color:var(--high);font-weight:800}
+.sev-medium{color:var(--medium);font-weight:800}
+.sev-low{color:var(--low);font-weight:800}
+.sev-info{color:var(--info);font-weight:800}
+.note{background:#fffbeb;border:1px solid #fde68a;border-radius:8px;padding:10px 14px;color:#92400e}
+.tight{margin:6px 0 18px;padding-left:20px}
+
+/* ── Footer ──────────────────────────────────────────────── */
+.footer{margin-top:56px;border-top:1px solid var(--line);padding:22px 0 6px;
+  font-size:11px;letter-spacing:.12em;text-transform:uppercase;color:var(--muted);text-align:center}
+
+/* ── Print ───────────────────────────────────────────────── */
+@media print{
+  body{background:#fff;font-size:11.5px}
+  .page{box-shadow:none;max-width:none}
+  .sheet{padding:0 8mm}
+  .cover{padding:18mm 12mm}
+  .section-header{page-break-after:avoid}
+  .finding-card,.figure,table{page-break-inside:avoid}
+  a{color:inherit;text-decoration:none}
+  pre{white-space:pre-wrap}
+}
+@page{size:A4;margin:14mm}
+</style>
+</head>
+<body>
+<div class="page">
+
+<!-- ── COVER ─────────────────────────────────────────────── -->
+<header class="cover">
+  <div class="kicker">Independent Security Assessment</div>
+  <h1>$PAGE_TITLE</h1>
+  <div class="subtitle">Web Application Security Assessment — automated,
+    evidence-led testing with human approval at every executing step.</div>
+  <div class="rule"></div>
+
+  <div class="cover-grid">
+    <div class="cover-stat"><b>$TOTAL</b><span>Confirmed findings</span></div>
+    <div class="cover-stat"><b>$CRIT_HIGH</b><span>Critical / High</span></div>
+    <div class="cover-stat"><b>$UNVALIDATED_COUNT</b><span>Unvalidated candidates</span></div>
+    <div class="cover-stat"><b>$REMEDIATION_DAYS</b><span>Remediation days</span></div>
+  </div>
+
+  <table class="cover-meta">
+    <tr><td>Target</td><td>$COVER_TARGET</td></tr>
+    <tr><td>Prepared for</td><td>$CLIENT_NAME</td></tr>
+    <tr><td>Assessment date</td><td>$REPORT_DATE_LONG</td></tr>
+    <tr><td>Report version</td><td>$REPORT_VERSION</td></tr>
+    <tr><td>Prepared by</td><td>Verdict automated assessment platform</td></tr>
+  </table>
+  <span class="classification">$COVER_CLASSIFICATION</span>
+</header>
+
+<div class="sheet">
+
+  <!-- Document control -->
+  $DOC_CONTROL_HTML
+
+  <!-- Contents and figures -->
+  <h3>Contents</h3>
+  $CONTENTS_HTML
+  <h3>List of figures</h3>
+  $FIGURES_HTML
+
+  <!-- ── 1.0 EXECUTIVE SUMMARY ───────────────────────────── -->
+  <div class="section-header"><span class="sec-no">1.0</span> Executive Summary</div>
+
+  <div class="exec-stats-grid">
+    <div class="exec-stat-box"><span class="exec-stat-label">Total Findings</span><span class="exec-stat-value">$TOTAL</span></div>
+    <div class="exec-stat-box"><span class="exec-stat-label">Critical / High</span><span class="exec-stat-value" style="color:var(--critical)">$CRIT_HIGH</span></div>
+    <div class="exec-stat-box"><span class="exec-stat-label">Medium</span><span class="exec-stat-value" style="color:var(--medium)">$MEDIUM</span></div>
+    <div class="exec-stat-box"><span class="exec-stat-label">Low / Info</span><span class="exec-stat-value" style="color:var(--low)">$LOW_INFO</span></div>
+    <div class="exec-stat-box"><span class="exec-stat-label">Est. Remediation</span><span class="exec-stat-value">$REMEDIATION_DAYS <span class="stat-unit">days</span></span></div>
+  </div>
+
+  <div class="risk-rating-banner">Overall Risk Rating: <span class="$RISK_CLASS">$RISK_RATING</span></div>
+
+  <div class="risk-rating-banner warn">
+    Unvalidated Candidates Requiring Manual Review: $UNVALIDATED_COUNT — see Section 4.0.
+    These are NOT confirmed findings and are NOT included in the totals above.
+  </div>
+
+  <p>
+    An independent <strong>Web Application Security Assessment</strong> was conducted against
+    <strong>$TARGET</strong> using an automated, deterministic pipeline with human approval at every
+    executing step. The assessment employed passive reconnaissance, active surface enumeration,
+    technology fingerprinting, template scanning, differential parameter probing, and
+    deterministic false-positive elimination.
+  </p>
+
+  <p>
+    The assessment identified <strong>$TOTAL validated security finding(s)</strong>:
+    <span class="sev-critical">$CRITICAL_COUNT Critical</span>,
+    <span class="sev-high">$HIGH_COUNT High</span>,
+    <span class="sev-medium">$MEDIUM_COUNT Medium</span>,
+    <span class="sev-low">$LOW_COUNT Low</span>,
+    <span class="sev-info">$INFO_COUNT Informational</span>.
+    Of these, <strong>$IMMEDIATE_COUNT require immediate remediation</strong> as they present direct
+    risk to the confidentiality, integrity, or availability of the system.
+    In addition, <strong>$UNVALIDATED_COUNT unvalidated candidate(s)</strong> require manual review
+    (Section 4.0) — these are not confirmed findings and are <strong>not counted</strong> in the
+    totals above.
+  </p>
+
+  <p>
+    <strong>Business impact.</strong> Without remediation, the identified issues expose the target to
+    unauthorised data access, privilege escalation, service disruption and posture weaknesses that
+    can be chained. These risks may result in regulatory non-compliance, reputational damage and
+    customer-data exposure.
+  </p>
+
+  <h4>Recommended next steps</h4>
+  <ol class="tight">
+    <li>Address every Critical and High severity finding first (Section 3.0, roadmap 8.0).</li>
+    <li>Assign remediation tickets using the prioritised guidance in each finding.</li>
+    <li>Re-test after remediation with the recorded proof-of-concept and confirm the retest criteria.</li>
+  </ol>
+
+  $EXEC_EXTRA_HTML
+
+  <!-- ── 2.0 SCOPE & METHODOLOGY ─────────────────────────── -->
+  <div class="section-header"><span class="sec-no">2.0</span> Scope &amp; Methodology</div>
+
+  <h3>2.1 Engagement scope</h3>
+  <table class="grid">
+    <tr><th>Target URL / Host</th><td>$TARGET</td></tr>
+    <tr><th>Assessment type</th><td>Web application security assessment</td></tr>
+    <tr><th>Assessment date</th><td>$ASSESSMENT_DATE</td></tr>
+    <tr><th>Scan mode</th><td>Autonomous console-driven sweep with human approval gate</td></tr>
+    <tr><th>Scope restriction</th><td>Restricted to the in-scope target in scope.txt</td></tr>
+    <tr><th>Grey-box accounts</th><td>Only credentials explicitly recorded for the target</td></tr>
+  </table>
+
+  <h3>2.2 Methodology</h3>
+  <table class="grid">
+    <tr><th>Reconnaissance</th><td>Passive and active information gathering: DNS, surface mapping, WAF and technology fingerprinting.</td></tr>
+    <tr><th>Enumeration</th><td>Attack-surface mapping: forms, JavaScript endpoints, directory probing, parameter identification.</td></tr>
+    <tr><th>Detection</th><td>Technology-aware template scanning plus differential parameter probing (SQLi, XSS, SSRF).</td></tr>
+    <tr><th>Validation</th><td>Deterministic proof-of-concept validation with a recorded command and observed output; a failed PoC is inconclusive, not false.</td></tr>
+    <tr><th>Reporting</th><td>Evidence-led findings, CWE/CVE mapping, retest criteria and a prioritised roadmap.</td></tr>
+  </table>
+
+  <p>
+    <strong>Recall caveat.</strong> Validation is proof-based, not proof-of-absence. Automated
+    validation has lower recall than a human/console review in independent Ethiack testing
+    (108 ground-truth vulns, Claude Code +18.83% recall vs Strix), so a miss does not prove a
+    finding is false. Unvalidated candidates are therefore kept in full in Section 4.0 with a
+    revalidation queue, never dropped. A finding is never marked false-positive on one failed
+    validation attempt: one failed PoC is <strong>inconclusive</strong>, not false; only a human,
+    after manual review, can mark a finding false-positive (logged in approvals.log).
+  </p>
+
+  <h3>2.3 Tools used</h3>
+  <table class="grid">
+    <thead><tr><th>Tool</th><th>Purpose</th><th>Configuration</th></tr></thead>
+    <tbody>
+$TOOLS_ROWS
+    </tbody>
+  </table>
+
+  $ARCHITECTURE_HTML
+  $RISK_OVERVIEW_HTML
+
+  <!-- ── 3.0 DETAILED FINDINGS ───────────────────────────── -->
+  <span class="anchor-off" aria-hidden="true">3.0 Detailed Findings</span>
+  <div class="section-header"><span class="sec-no">3.0</span> Detailed Findings</div>
+  <p>
+    Each confirmed finding below was reproduced with a working proof-of-concept. Included are the
+    affected asset, the exact request, the observed response, the reproduction steps, an executable
+    PoC, impact, detection guidance, remediation and retest criteria.
+  </p>
+
+  $FINDINGS_HTML
+  $UNVALIDATED_SECTION
+
+  $ATTACK_PATHS_HTML
+
+  <!-- ── 6.0 CONTROLS & COVERAGE ─────────────────────────── -->
+  $CONTROLS_HTML
+  $COVERAGE_HTML
+  $FIX_SECTIONS_HTML
+
+  $CVE_REVIEW_HTML
+  $ROADMAP_HTML
+  $CONCLUSION_HTML
+
+  $APPENDIX_HTML
+
+  <div class="footer">
+    AUTOMATED SECURITY | CONFIDENTIAL | $REPORT_DATE_ISO
+  </div>
+</div>
+</div>
+
+<script>
+function copyToClipboard(btn) {
+  const codeSnippet = btn.parentElement.nextElementSibling.innerText;
+  navigator.clipboard.writeText(codeSnippet).then(() => {
+    const originalText = btn.innerText;
+    btn.innerText = "Copied!";
+    btn.style.backgroundColor = "#86efac";
+    setTimeout(() => { btn.innerText = originalText; btn.style.backgroundColor = "#1e293b"; }, 2000);
+  }).catch(err => { console.error("Failed to copy text: ", err); });
+}
+</script>
+</body>
+</html>
