@@ -3,13 +3,13 @@
 </p>
 
 <p align="center">
-  <a href="unified-mcp/server.py"><img src="https://img.shields.io/badge/MCP-22_tools-22D3EE?style=for-the-badge&labelColor=0B1830" alt="MCP: 22 tools"></a>
+  <a href="unified-mcp/server.py"><img src="https://img.shields.io/badge/MCP-67_tools-22D3EE?style=for-the-badge&labelColor=0B1830" alt="MCP: 67 tools"></a>
   <a href="#how-it-works"><img src="https://img.shields.io/badge/human_gate-enforced_in_code-4ADE80?style=for-the-badge&labelColor=0B1830" alt="Human gate enforced in code"></a>
   <a href="#why-verdict"><img src="https://img.shields.io/badge/API_keys-0-4ADE80?style=for-the-badge&labelColor=0B1830" alt="API keys: 0"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-A78BFA?style=for-the-badge&labelColor=0B1830" alt="MIT license"></a>
   <br>
-  <img src="https://img.shields.io/badge/python-3.11+-22D3EE?style=for-the-badge&labelColor=0B1830&logo=python&logoColor=white" alt="Python 3.11+">
-  <img src="https://img.shields.io/badge/node-18+-22D3EE?style=for-the-badge&labelColor=0B1830&logo=nodedotjs&logoColor=white" alt="Node 18+">
+  <img src="https://img.shields.io/badge/python-3.12+-22D3EE?style=for-the-badge&labelColor=0B1830&logo=python&logoColor=white" alt="Python 3.12+">
+  <img src="https://img.shields.io/badge/node-22+-22D3EE?style=for-the-badge&labelColor=0B1830&logo=nodedotjs&logoColor=white" alt="Node 22+">
   <a href="#build-on-verdict"><img src="https://img.shields.io/badge/PRs-welcome-FBBF24?style=for-the-badge&labelColor=0B1830" alt="PRs welcome"></a>
   <a href="https://github.com/PT-Tool/VerdictPT-MCP/stargazers"><img src="https://img.shields.io/github/stars/PT-Tool/VerdictPT-MCP?style=for-the-badge&labelColor=0B1830&color=22D3EE" alt="GitHub stars"></a>
 </p>
@@ -118,11 +118,11 @@ sequenceDiagram
 | **F** | Triage | Dedupe, ranking, thin-entry flags | RedAmon · console |
 | **G** | Report & fix | HTML report and a fix-PR draft for human review | console |
 
-Stages run **A → G** and are never skipped silently: a stage can only be marked N/A with a recorded reason. **GVM** (Greenbone/OpenVAS, 195k+ checks) runs as a separate solo step, with everything else stopped.
+Stages run **A → G** and are never skipped silently: a stage can only be marked N/A with a recorded reason. **GVM** (Greenbone/OpenVAS, 195k+ checks) runs only when a run asks for it, as a solo step with everything else stopped and your approval.
 
 ## The arsenal
 
-**7 core tools and 19 CLI tools behind one MCP.** All of them share the same approval gate, scope check and evidence trail, and none needs its own key, model or login.
+**7 core tools and 19 CLI tools behind one MCP.** All of them share the same approval gate, scope check and evidence trail, and none needs its own API key. The AI-driven tools run on the login of the console you already use (Claude Code or Command Code).
 
 <details>
 <summary><b>Core tools</b>: RedAmon · Deep Eye · PentAGI · Shannon · Strix · HexStrike AI · GVM</summary>
@@ -133,9 +133,9 @@ Stages run **A → G** and are never skipped silently: a stage can only be marke
 |---|---|:-:|
 | **RedAmon** | Recon, attack-surface mapping, triage and fix-PR (API/CLI) | A · F · G |
 | **Deep Eye** | Vulnerability discovery, unvalidated candidates | B |
-| **PentAGI** | Generalist sweep, console-driven (no model of its own) | C |
-| **Shannon** | White-box source review, console-driven | D |
-| **Strix** | PoC validation, console-driven | E |
+| **PentAGI** | Generalist sweep: one agent flow per approved run, on your existing login | C |
+| **Shannon** | White-box source review: one run per approval, on your existing login | D |
+| **Strix** | PoC validation: one quick run per approval, model chosen with `/model` | E |
 | **HexStrike AI** | MCP tool server wrapping the CLI arsenal | C · E |
 | **GVM** (Greenbone/OpenVAS) | Network and service checks, run as a solo step | solo |
 
@@ -161,7 +161,7 @@ Chrome headless is available for browser-based PoC work.
 </details>
 
 <details>
-<summary><b>The 22 MCP tools</b></summary>
+<summary><b>The 22 stage tools</b> (67 MCP tools in total)</summary>
 
 <br>
 
@@ -175,25 +175,22 @@ Chrome headless is available for browser-based PoC work.
 | State & safety | `verdict_status` · `get_findings` · `mark_stage_done` · `mark_stage_na` |
 | Disk guard | `disk_status` · `prune_build_cache` |
 
-Two headless runners drive the same flow with a strict tool allowlist: [`claude-run.mjs`](claude-run.mjs) (Claude Code) and [`verdict-run.mjs`](verdict-run.mjs) (OpenCode).
+Headless runners drive the same flow with a strict tool allowlist: [`claude-run.mjs`](claude-run.mjs) (Claude Code), [`commandcode-run.mjs`](commandcode-run.mjs) (Command Code) and [`verdict-run.mjs`](verdict-run.mjs) (OpenCode). [`console-run.mjs`](console-run.mjs) picks the console and the model for you.
 
 </details>
 
 ## Quick start
 
-**1 · Get the MCP server.** Its only dependency is the `mcp` package.
+**1 · Install.** One command sets up the MCP server, the security tools and the connection to your consoles. It needs no sudo.
 
 ```bash
-git clone https://github.com/PT-Tool/VerdictPT-MCP.git
-cd VerdictPT-MCP
-python3 -m venv .venv && source .venv/bin/activate
-pip install "mcp<2"
+git clone https://github.com/PT-Tool/VerdictPT-MCP.git verdict
+cd verdict
+bash install/setup.sh --check     # every prerequisite, with the exact fix for each missing one
+bash install/setup.sh --install   # sets everything up
 ```
 
-**2 · Connect your console.**
-
-- **Claude Code:** copy [`.mcp.json.example`](.mcp.json.example) to `.mcp.json` and set your paths. `claude mcp list` should then show `verdict`.
-- **OpenCode:** [`opencode.json`](opencode.json) already has the `verdict` entry; set your paths.
+**2 · Log in once.** Run `claude` and then `/login` for Claude Code, and `~/.local/node22/bin/cmd login` for Command Code. Then restart your console so it loads the Verdict server.
 
 **3 · Run a pentest.** In your console, name a target you're authorized to test, then approve each proposal as it arrives. Or run it headless, with the same gates:
 
@@ -203,7 +200,7 @@ node claude-run.mjs --target https://staging.example.com --dry-run "show the pro
 ```
 
 > [!NOTE]
-> Installing the full arsenal (RedAmon, Deep Eye, PentAGI, GVM and the rest) on your own box is covered in [`stages/`](stages/) and [`AGENTS.md`](AGENTS.md). Run [`verify_setup.sh`](verify_setup.sh) afterwards: it proves every integration is active without touching a target.
+> The prerequisites (Docker, Node 22, Python 3.12, Chrome and the GitHub CLI) and what each step does are in [`INSTALL.md`](INSTALL.md). `bash install/setup.sh --check` reports every component with its status and fix, and needs no target. Stages C, D and E each show a proposal before anything runs.
 
 <details>
 <summary><b>Run the test suites</b> (isolated copy, never touches a live pipeline)</summary>
@@ -213,9 +210,9 @@ node claude-run.mjs --target https://staging.example.com --dry-run "show the pro
 ```bash
 rm -rf /tmp/test-verdict-impl && cp -r . /tmp/test-verdict-impl
 export MCP_TEST_PYTHON=$PWD/.venv/bin/python
-.venv/bin/python unified-mcp/tests/test_mcp_impl.py      # 40 checks
+.venv/bin/python unified-mcp/tests/test_mcp_impl.py      # 41 checks
 .venv/bin/python unified-mcp/tests/test_handshake.py     # 28 checks
-.venv/bin/python unified-mcp/tests/test_staleness.py     # 12 checks
+.venv/bin/python unified-mcp/tests/test_staleness.py     # 13 checks
 .venv/bin/python unified-mcp/tests/test_envelope_cli.py  # 18 checks
 ```
 
@@ -283,7 +280,7 @@ Then register it so the runners and tests know about it:
 - 🔬 More deterministic probes: SSRF, IDOR, JWT misconfiguration, open redirect
 - 🔧 New arsenal tools, such as directory brute-forcers, DNS toolkits or secret scanners
 - 📄 Report exports (SARIF, JSON, Markdown) for CI pipelines and ticketing
-- 📦 A one-command install, and CI that runs the test suites on every PR
+- 📦 CI that runs the test suites on every PR, and installers for more platforms
 - 💻 Support for more MCP consoles
 
 Every contribution keeps three things intact: **the human gate, the scope gate and the evidence rules.** Read [**CONTRIBUTING.md**](CONTRIBUTING.md), then fork, branch, test and open a PR. For anything big, open an issue first so we can shape it together.
@@ -296,7 +293,7 @@ Every contribution keeps three things intact: **the human gate, the scope gate a
 <br>
 
 - **Human gate, in code.** Every executing tool returns a proposal when `approved` is false. The headless runners ask once more before the console is even spawned.
-- **The console is the only brain.** No Ollama, no per-tool model, no dummy keys. Tools that can't run their own AI say so honestly (`unavailable_no_model`) and the console does that work with deterministic tools.
+- **The console is the only brain for Verdict's own decisions.** No Ollama, no dummy keys. Strix, Shannon and PentAGI run their own agents through the headless Claude Code backend on your existing login, one approved run at a time.
 - **Envelope pattern.** The console prints findings and the backend validator writes them. Malformed entries, missing evidence and flat PoCs are rejected, never written.
 - **Credential staleness protection.** Target credentials are served only for the current scope target. On a scope change they are quarantined to the old target.
 - **CLI-only, set up once.** Every integration is activated at install and verified by `verify_setup.sh`. Nothing is wired up lazily when a target arrives.
@@ -312,15 +309,15 @@ Every contribution keeps three things intact: **the human gate, the scope gate a
 
 | Check | Result |
 |---|---|
-| MCP implementation tests | **40 / 40** |
+| MCP implementation tests | **41 / 41** |
 | Console handshake (Claude Code, OpenCode, Command Code, Antigravity) | **28 / 28** |
-| Credential staleness | **12 / 12** |
+| Credential staleness | **13 / 13** |
 | Envelope validation | **18 / 18** |
 | Full A → G dry run, both runners | exit 0 in scope, **refused (exit 2)** out of scope |
-| `verify_setup.sh` | **0 FAIL, 0 GAP** across 79 checks |
+| `install/setup.sh --check` | every prerequisite, login, config and tool reported; **0 failures** on a configured machine |
 | Codebase sweep for keys and model wiring | zero real keys, zero Ollama wiring |
 
-Known limits, stated plainly: OpenCode headless runs depend on its free-tier quota (Claude Code is unaffected), and no live GVM scan is part of the test record yet. Details are in [`docs/`](docs/).
+Known limits, stated plainly: OpenCode headless runs depend on its free-tier quota (Claude Code is unaffected). Stages C, D and E are tested offline; a live run against an authorized target is the next verification step, and no live GVM scan is part of the test record yet. Details are in [`docs/`](docs/).
 
 </details>
 
@@ -331,17 +328,21 @@ Known limits, stated plainly: OpenCode headless runs depend on its free-tier quo
 
 ```
 VerdictPT-MCP/
-├── unified-mcp/          # the MCP server (server.py, 22 tools) + test suites
+├── install/              # setup.sh (one command), bootstrap, patches and overlays for the tools
+├── unified-mcp/          # the MCP server (server.py, 67 tools) + test suites
 ├── stages/               # per-stage runbooks (A–G + GVM solo)
-├── report/               # HTML report generator + safety net
+├── report/               # HTML report generator (headless-Chrome screenshots)
+├── tools/                # branch bases for Strix, PentAGI and Shannon
 ├── docs/                 # verification records
 ├── assets/               # graphics
 ├── claude-run.mjs        # headless runner, Claude Code
+├── commandcode-run.mjs   # headless runner, Command Code
 ├── verdict-run.mjs       # headless runner, OpenCode
+├── console-run.mjs       # picks the console and the model
 ├── verify_setup.sh       # setup verification, no target needed
 ├── ports.json            # one distinct port per tool
-├── opencode.json         # OpenCode config + MCP entry
-├── .mcp.json.example     # Claude Code MCP wiring (copy, then set paths)
+├── .mcp.json.example     # MCP wiring example (setup generates the real one)
+├── INSTALL.md            # install guide: one flow for a new machine
 └── AGENTS.md             # console instructions: the approval rules
 ```
 

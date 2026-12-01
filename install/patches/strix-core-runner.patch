@@ -1,0 +1,403 @@
+diff --git a/pyproject.toml b/pyproject.toml
+index 83f906d1..09d135fb 100644
+--- a/pyproject.toml
++++ b/pyproject.toml
+@@ -296,6 +296,10 @@ ignore = [
+ # session_manager call; importing under TYPE_CHECKING would defer
+ # resolution past where mypy needs it.
+ "strix/core/runner.py" = ["TC003", "PLR0912", "PLR0915", "PLC0415"]
++# The Claude agent loop is one long orchestration function (prompt,
++# spawn, envelopes, budget, resume, respawn); splitting it would
++# obscure the turn lifecycle without simplifying it.
++"strix/claude_code/loop.py" = ["PLR0912", "PLR0915"]
+ # ReportState carries scan artifact/report fields and
+ # a runtime ``Callable`` annotation on ``vulnerability_found_callback``.
+ "strix/report/state.py" = ["TC003", "PLR0912", "PLR0915", "E501", "PERF401", "PLC0415"]
+diff --git a/strix/core/runner.py b/strix/core/runner.py
+index 57cd3c25..bd30c8be 100644
+--- a/strix/core/runner.py
++++ b/strix/core/runner.py
+@@ -250,7 +250,9 @@ async def run_strix_scan(
+     proxy_upstream: str | None = None,
+     subagent_turn_limits: Mapping[str, int] | None = None,
+     select_tools: Callable[..., Sequence[Tool]] | None = None,
+-) -> RunResultBase | None:
++    claude_max_spawns: int | None = None,
++    claude_model_overrides: Mapping[str, str] | None = None,
++) -> RunResultBase | Any | None:
+     """Run or resume one Strix scan against a sandbox.
+ 
+     ``root_instructions_override`` adds root scan instructions to the rendered
+@@ -286,6 +288,15 @@ async def run_strix_scan(
+     spawned with that skill (the largest applies). Agents are warned 10 turns
+     before it and reminded past it, but never stopped.
+     ``select_tools`` picks each agent's tools; see ``build_strix_agent``.
++    ``claude_max_spawns`` caps headless ``claude`` spawns per agent on the
++    Claude backend (default 50); it is ignored on the SDK path, where
++    ``max_turns`` bounds SDK turns instead. A Claude "turn" is one spawn
++    and is not the same as an SDK turn. The cap counts an agent's lifetime
++    spawns, including spawns from before a resume.
++    ``claude_model_overrides`` maps agents to models on the Claude
++    backend (see ``strix.claude_code.models``): keys ``"root"``,
++    ``"child"``, or ``"skill:<skill>"``; the scan default is
++    ``STRIX_LLM``. It is ignored on the SDK path.
+     """
+ 
+     def report(phase: str) -> None:
+@@ -317,16 +328,39 @@ async def run_strix_scan(
+     )
+ 
+     settings = load_settings()
+-    configure_sdk_model_defaults(settings)
+     resolved_model = (model or settings.llm.model or "").strip()
+     if not resolved_model:
+         raise RuntimeError(
+             "No LLM model configured. Set STRIX_LLM env or pass model= to run_strix_scan().",
+         )
+-    if resolved_model != (settings.llm.model or "").strip() and not codex.subscription_model(
+-        resolved_model
+-    ):
+-        configure_sdk_api_route(resolved_model, settings)
++    # Headless Claude Code backend (own-system-only): STRIX_LLM="claude-code/<model>".
++    # The SDK/LiteLLM route is not configured on this path — there is no
++    # LiteLLM model to route, and the `claude` binary authenticates itself.
++    from strix.claude_code.auth import is_claude_code_model, resolve_claude_auth
++
++    use_claude_code = is_claude_code_model(resolved_model)
++    if use_claude_code:
++        claude_auth = resolve_claude_auth()  # fail fast: no subscription login
++        logger.info(
++            "Claude Code backend: auth via %s (subscription login only, own-system-only use)",
++            claude_auth.source,
++        )
++        # Resume and interactive are supported on the Claude backend:
++        # resume replays each agent's Claude session (see
++        # strix.claude_code.resume), and interactive runs park agents on
++        # wait_for_user until the user replies. Neither is rejected here.
++        # Preflight before the sandbox is brought up: binary present, logged
++        # in, and the read-only allow-list actually holds.
++        from strix.claude_code.runner import preflight as _claude_preflight
++
++        await _claude_preflight()
++        logger.info("Claude Code preflight passed (pong, --tools Read,Glob,Grep)")
++    else:
++        configure_sdk_model_defaults(settings)
++        if resolved_model != (settings.llm.model or "").strip() and not codex.subscription_model(
++            resolved_model
++        ):
++            configure_sdk_api_route(resolved_model, settings)
+     logger.info("LLM model resolved: %s", resolved_model)
+     chat_completions_tools = uses_chat_completions_tool_schema(resolved_model, settings)
+     strict_tool_schemas = supports_strict_tool_schemas(resolved_model)
+@@ -450,6 +484,10 @@ async def run_strix_scan(
+ 
+     sessions_to_close: list[SQLiteSession] = []
+     mcp_registry: McpRegistry | None = None
++    # Claude backend only: the sandbox Bash broker (None when the probe
++    # fails or the SDK path is used) and the per-agent resume store.
++    bash_broker: Any = None
++    claude_resume_store: Any = None
+ 
+     try:
+         targets = scan_config.get("targets") or []
+@@ -568,6 +606,16 @@ async def run_strix_scan(
+             replace_scan_prompt=replace_root_scan_prompt,
+         )
+ 
++        # On the Claude backend the select_tools hook is the enforcement
++        # point: the caller's selection runs first, then the Claude hook
++        # drops the tools the backend cannot offer (MCP in v1). The loop
++        # maps the built agent's tools to the --tools allow-list.
++        effective_select_tools = select_tools
++        if use_claude_code:
++            from strix.claude_code.tools import claude_select_tools
++
++            effective_select_tools = claude_select_tools(select_tools)
++
+         root_agent = build_strix_agent(
+             name="Root Agent",
+             skills=skills,
+@@ -586,7 +634,7 @@ async def run_strix_scan(
+             report_tool=report_tool,
+             coverage_tools=coverage_tools,
+             proxy_tools=proxy,
+-            select_tools=select_tools,
++            select_tools=effective_select_tools,
+         )
+ 
+         if not is_resume:
+@@ -611,7 +659,7 @@ async def run_strix_scan(
+             report_tool=report_tool,
+             coverage_tools=coverage_tools,
+             proxy_tools=proxy,
+-            select_tools=select_tools,
++            select_tools=effective_select_tools,
+         )
+ 
+         async def spawn_child_agent(**kwargs: Any) -> dict[str, Any]:
+@@ -628,6 +676,46 @@ async def run_strix_scan(
+                 **kwargs,
+             )
+ 
++        # Claude backend: children run the same Claude loop as detached
++        # tasks (mirrors spawn_child_agent above). The envelope dispatcher
++        # calls this through context["spawn_claude_child_agent"].
++        # workdir is the host checkout for whitebox scans (mounted live),
++        # else the run dir — the agent reads files relative to it.
++        claude_workdir = str(scan_config.get("workspace_mount") or run_dir)
++
++        def _claude_usage_sink(payload: dict[str, Any]) -> None:
++            """Feed one Claude spawn's cost/tokens into run.json."""
++            from strix.claude_code.usage import record_claude_usage
++
++            record_claude_usage(
++                agent_id=str(payload.get("agent_id") or "unknown"),
++                agent_name=str(payload.get("agent_name") or "") or None,
++                cost_usd=payload.get("cost_usd"),
++                usage=payload.get("usage"),
++                model=str(payload.get("model") or "") or None,
++            )
++
++        async def spawn_claude_child_agent(**kwargs: Any) -> dict[str, Any]:
++            from strix.claude_code.loop import DEFAULT_MAX_CLAUDE_SPAWNS
++            from strix.claude_code.loop import spawn_claude_child_agent as _spawn_claude_child
++
++            return await _spawn_claude_child(
++                coordinator=coordinator,
++                factory=child_agent_builder,
++                max_spawns=claude_max_spawns or DEFAULT_MAX_CLAUDE_SPAWNS,
++                max_budget_usd=max_budget_usd,
++                timeout_s=settings.llm.timeout,
++                workdir=claude_workdir,
++                model=resolved_model,
++                model_overrides=claude_model_overrides,
++                event_sink=event_sink,
++                on_usage=_claude_usage_sink,
++                bash_broker=bash_broker,
++                resume_store=claude_resume_store,
++                interactive=interactive,
++                **kwargs,
++            )
++
+         context: dict[str, Any] = {
+             "coordinator": coordinator,
+             "sandbox_session": bundle["session"],
+@@ -646,24 +734,83 @@ async def run_strix_scan(
+             SUBAGENT_TURN_LIMITS_KEY: dict(subagent_turn_limits or {}),
+         }
+ 
++        # Claude backend: start the sandbox Bash broker now that the
++        # sandbox and the run context exist. The broker is only offered
++        # to agents when its probe passes; otherwise the scan runs
++        # read-only (the agent is told so in its prompt contract).
++        if use_claude_code:
++            from strix.claude_code.resume import load_resume_store
++            from strix.claude_code.sandbox_bash import (
++                SandboxBashBroker,
++                path_mappings_from_scan,
++            )
++
++            claude_resume_store = load_resume_store(state_dir)
++            workspace_subdir = str(scan_config.get("workspace_subdir") or "")
++            container_workdir = (
++                f"/workspace/{workspace_subdir}" if workspace_subdir else "/workspace"
++            )
++            broker = SandboxBashBroker(
++                session=bundle["session"],
++                context=context,
++                state_dir=state_dir,
++                host_workdir=claude_workdir,
++                container_workdir=container_workdir,
++                path_mappings=path_mappings_from_scan(scan_config, local_sources),
++            )
++            await broker.start()
++            if await broker.probe():
++                bash_broker = broker
++                logger.info("sandbox Bash is available this scan (broker probe passed)")
++            else:
++                logger.warning(
++                    "sandbox Bash is NOT available this scan (broker probe failed); "
++                    "Claude agents run read-only"
++                )
++                await broker.stop()
++
+         root_session = open_agent_session(root_id, agents_db)
+         sessions_to_close.append(root_session)
+         await coordinator.attach_runtime(root_id, session=root_session)
+ 
+         if is_resume:
+-            await respawn_subagents(
+-                coordinator=coordinator,
+-                factory=child_agent_builder,
+-                agents_db_path=agents_db,
+-                sessions_to_close=sessions_to_close,
+-                run_config=run_config,
+-                max_turns=max_turns,
+-                interactive=interactive,
+-                parent_ctx=context,
+-                root_id=root_id,
+-                event_sink=event_sink,
+-                hooks=hooks,
+-            )
++            if use_claude_code:
++                from strix.claude_code.loop import (
++                    DEFAULT_MAX_CLAUDE_SPAWNS,
++                    respawn_claude_subagents,
++                )
++
++                await respawn_claude_subagents(
++                    coordinator=coordinator,
++                    factory=child_agent_builder,
++                    parent_ctx=context,
++                    root_id=root_id,
++                    interactive=interactive,
++                    max_spawns=claude_max_spawns or DEFAULT_MAX_CLAUDE_SPAWNS,
++                    max_budget_usd=max_budget_usd,
++                    timeout_s=settings.llm.timeout,
++                    workdir=claude_workdir,
++                    model=resolved_model,
++                    model_overrides=claude_model_overrides,
++                    bash_broker=bash_broker,
++                    resume_store=claude_resume_store,
++                    event_sink=event_sink,
++                    on_usage=_claude_usage_sink,
++                )
++            else:
++                await respawn_subagents(
++                    coordinator=coordinator,
++                    factory=child_agent_builder,
++                    agents_db_path=agents_db,
++                    sessions_to_close=sessions_to_close,
++                    run_config=run_config,
++                    max_turns=max_turns,
++                    interactive=interactive,
++                    parent_ctx=context,
++                    root_id=root_id,
++                    event_sink=event_sink,
++                    hooks=hooks,
++                )
+ 
+         initial_input: Any = [] if is_resume else root_task
+ 
+@@ -692,20 +839,81 @@ async def run_strix_scan(
+             root_status = coordinator.statuses.get(root_id)
+ 
+         set_scan_phase("agent_loop")
+-        result = await run_agent_loop(
+-            agent=root_agent,
+-            initial_input=initial_input,
+-            run_config=run_config,
+-            context=context,
+-            max_turns=max_turns,
+-            coordinator=coordinator,
+-            agent_id=root_id,
+-            interactive=interactive,
+-            session=root_session,
+-            start_parked=bool(interactive and is_resume and root_status != "running"),
+-            event_sink=event_sink,
+-            hooks=hooks,
+-        )
++        if use_claude_code:
++            # Claude backend: the SDK agent built above is never run — its
++            # instructions (rendered system prompt) and tool list are what
++            # the loop needs. One `claude` spawn per agent turn, with the
++            # coordinator kept in Python. On resume, the root continues
++            # its own Claude session (resume record) and parks first when
++            # it was waiting in an interactive run.
++            from strix.claude_code.loop import (
++                DEFAULT_MAX_CLAUDE_SPAWNS,
++                run_claude_agent_loop,
++            )
++            from strix.claude_code.models import resolve_model_for_agent
++            from strix.claude_code.resume import ResumeRecord
++
++            root_model = resolve_model_for_agent(
++                is_root=True,
++                skills=skills,
++                default=resolved_model,
++                overrides=claude_model_overrides,
++            )
++            root_resume_record = None
++            if claude_resume_store is not None:
++                root_resume_record = claude_resume_store.get(root_id) or ResumeRecord(
++                    agent_id=root_id,
++                    name="Root Agent",
++                    task=root_task,
++                    skills=list(skills),
++                    is_root=True,
++                )
++
++            claude_context = {
++                **context,
++                "spawn_claude_child_agent": spawn_claude_child_agent,
++            }
++            # Annotated: the else branch assigns the SDK's RunResultBase,
++            # so the name must accept both result types (see the return
++            # annotation above).
++            result: RunResultBase | Any | None = await run_claude_agent_loop(
++                agent=root_agent,
++                agent_id=root_id,
++                agent_name="Root Agent",
++                is_root=True,
++                task=root_task,
++                coordinator=coordinator,
++                context=claude_context,
++                model=root_model,
++                phase="recon",
++                max_spawns=claude_max_spawns or DEFAULT_MAX_CLAUDE_SPAWNS,
++                max_budget_usd=max_budget_usd,
++                timeout_s=settings.llm.timeout,
++                workdir=claude_workdir,
++                event_sink=event_sink,
++                on_usage=_claude_usage_sink,
++                spawn_claude_child_agent=spawn_claude_child_agent,
++                bash_broker=bash_broker,
++                resume_record=root_resume_record,
++                resume_store=claude_resume_store,
++                start_parked=bool(interactive and is_resume and root_status != "running"),
++                interactive=interactive,
++            )
++        else:
++            result = await run_agent_loop(
++                agent=root_agent,
++                initial_input=initial_input,
++                run_config=run_config,
++                context=context,
++                max_turns=max_turns,
++                coordinator=coordinator,
++                agent_id=root_id,
++                interactive=interactive,
++                session=root_session,
++                start_parked=bool(interactive and is_resume and root_status != "running"),
++                event_sink=event_sink,
++                hooks=hooks,
++            )
+         if not interactive and result is not None:
+             final = getattr(result, "final_output", None)
+             # Lifecycle tools mark the root completed.
+@@ -713,11 +921,12 @@ async def run_strix_scan(
+                 root_completed = coordinator.statuses.get(root_id) == "completed"
+             if not root_completed:
+                 logger.error(
+-                    "Scan %s ended without calling finish_scan. The agent "
++                    "Scan %s ended without calling finish_scan%s. The agent "
+                     "emitted a text-only turn instead of a lifecycle tool call, "
+                     "so no executive report was written. Final output (first "
+                     "300 chars): %r",
+                     scan_id,
++                    " (no strix-finish-scan envelope)" if use_claude_code else "",
+                     str(final)[:300],
+                 )
+         return result  # noqa: TRY300
+@@ -756,6 +965,11 @@ async def run_strix_scan(
+     finally:
+         coordinator.action_approvals.block_pending()
+         configure_spill_writer(None)
++        # Stop the sandbox Bash broker first: no new Bash call may start
++        # while descendants are being settled and the sandbox torn down.
++        if bash_broker is not None:
++            with contextlib.suppress(Exception):
++                await bash_broker.stop()
+         # Settle descendants before closing sessions: on a clean finish a child
+         # can still be mid-turn, and closing its session underneath it crashes it.
+         if root_id is not None:

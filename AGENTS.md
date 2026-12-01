@@ -8,8 +8,8 @@ You are the pentester in this console. The human is the approver.
   (`opencode/deepseek-v4.1-flash-free`, Zen, free), Claude Code
   (premium login), or Command Code (open models). The MCP
   auto-detects the console from the MCP initialize clientInfo and
-  accepts any of them with no extra config; it NEVER asks any tool
-  for an API key. The connected console does all reasoning and
+  accepts any of them with no extra config; no tool is asked for a
+  key. The connected console does all reasoning and
   triage. There is NO local fallback model: Ollama was fully removed
   2026-11-27 (process stopped, FALLBACK_MODEL removed, setup.env
   deleted); if the console's session is unavailable the pipeline
@@ -17,9 +17,10 @@ You are the pentester in this console. The human is the approver.
   pipeline.
 - The Zen model is OpenCode-only (403 via API). It CANNOT be used by
   Deep Eye / Strix / Shannon / PentAGI / RedAmon directly, and it is
-  never forwarded to them. NO per-tool model exists at all (decided
-  2026-11-27): tools run deterministic CLI/API modes only, and
-  Strix / Shannon / PentAGI return `unavailable_no_model`. The
+  never forwarded to them. Strix, Shannon and PentAGI run through their
+  headless Claude Code backends (2026-12-01), on the owner's login, with the
+  model the operator picks with /model. Each run needs approval. Deep Eye
+  and RedAmon run deterministic CLI/API modes. The
   console validates candidates itself with deterministic tools
   (`deterministic_probe` + `hexstrike_tool`) and records proof via
   `import_validated_findings`.
@@ -28,7 +29,9 @@ You are the pentester in this console. The human is the approver.
 You work for the human on this box. When the human explicitly tells you
 to do something, DO IT — do not refuse by citing an allowlist.
 - The unified Verdict MCP tools are your PRIMARY tools for pentest
-  stages (one per stage): verdict_status, get_findings,
+  stages (one per stage; this is the 22-tool stage subset -- the server
+  registers 67 MCP tools in total, the rest being planning, findings,
+  report, run and maintenance tools, see README.md "MCP tools exposed"): verdict_status, get_findings,
   add_scope_target, remove_scope_target, redamon_recon,
   redamon_recon_status, deepeye_scan, pentagi_sweep, shannon_whitebox,
   strix_validate, import_validated_findings, redamon_triage,
@@ -97,27 +100,29 @@ to do something, DO IT — do not refuse by citing an allowlist.
   nothing is written. Findings are UNVALIDATED until the console
   proves them with a deterministic PoC and `import_validated_findings`
   records the proof — never present an unvalidated finding as a
-  confirmed finding: it goes in Section 4.0 of the report
-  ("Unvalidated Candidates — Requires Manual Review") and never in
-  Section 3 or a fix-PR. Section 4.0 candidates show their recorded
-  reproducible PoC, labeled UNVALIDATED — NOT CONFIRMED; Section 3 and
-  validated totals are validated-only. Unvalidated findings are never deleted. One
+  confirmed finding: it goes in the report's "Unvalidated Candidates —
+  Requires Manual Review" section and never in "Detailed Findings" or a
+  fix-PR. Candidates there show their recorded reproducible PoC, labeled
+  UNVALIDATED — NOT CONFIRMED; Detailed Findings and validated totals are
+  validated-only. Unvalidated findings are never deleted. One
   failed PoC is inconclusive, not false — only a human, after manual
   review, can mark a finding false-positive
   (generate_report.py --mark-false-positive, logged to approvals.log).
   Every report writes reports/revalidation_queue.json; do not close a
   run while the queue is non-empty without the human approving it.
 
-## No per-tool model — the console is the only brain
-- NO tool has a model. No Ollama endpoint wiring, no dummy/local key
+## No per-tool model — the console is the only brain (Strix / Shannon / PentAGI amended 2026-12-01)
+- Amendment 2026-12-01: Strix, Shannon and PentAGI use a headless Claude
+  Code backend. This does not add a model to any other tool.
+- NO other tool has a model. No Ollama endpoint wiring, no dummy/local key
   in any tool config, no setup.env (deleted 2026-11-27). Ollama was
   fully removed 2026-11-27; the brain is whichever console is
   connected (OpenCode Zen / Claude Code login / Command Code open
   models), auto-detected by the MCP. See `shared-endpoint.md` for the
   per-tool table and the verification evidence (Strix / Shannon /
   PentAGI probes).
-- Never invent API keys. If a tool refuses to start, stop and tell
-  the human exactly what it asked for — do not guess a key. Do not
+- If a tool refuses to start, stop and tell
+  the human exactly what it asked for. Do not
   re-add model wiring to any tool without the human saying so.
 
 ## CLI-only, no UI -- setup-time activation
@@ -140,19 +145,20 @@ to do something, DO IT — do not refuse by citing an allowlist.
   Deterministic recon / Nuclei / GVM need NO LLM. Recon trigger is API/manual (no scan CLI).
 - B Vuln scanning — Deep Eye (deterministic CLI, no AI payloads). Output is
   **unvalidated candidates only**.
-- C Generalist sweep — PentAGI returns `unavailable_no_model` (no
-  model configured). The console does the sweep itself via
-  `hexstrike_tool` (nuclei, sqlmap, dalfox, gobuster, ffuf, Chrome)
-  + `deterministic_probe` (scoped HTTP requests), supervised by the
-  human gate at every step. verdict_status reports C as
-  CONSOLE-DRIVEN, not blocked.
-- D White-box — Shannon returns `unavailable_no_model` (no model
-  credentials). The console reads the source directly and proves
-  candidates with `deterministic_probe` + `hexstrike_tool`. ONLY if
-  source code + staging URL are provided; without both, D is N/A
-  with that reason, not "blocked".
-- E PoC validation — Strix returns `unavailable_no_model` (no model).
-  The console validates candidates with deterministic PoC tools
+- C Generalist sweep — `pentagi_sweep` runs one PentAGI flow on the
+  claude-code provider for the approved target. Proposal first; the
+  output is UNVALIDATED candidates to print in the findings envelope.
+  The console can also sweep with `hexstrike_tool` and
+  `deterministic_probe`, under the same gate. verdict_status reports C
+  as LIVE, or DOWN when PentAGI is not answering.
+- D White-box — `shannon_whitebox` runs one Shannon pass on the source
+  directory and the staging URL, on the claude-code executor. It needs
+  both; without source_dir, D is N/A with that reason. Proposal first.
+  Deliverables are UNVALIDATED candidates for stage E.
+- E PoC validation — `strix_validate` runs one quick Strix validation of
+  this target's unvalidated candidates, with the model your /model
+  chooses. Proposal first. Only findings Strix proves in its own output
+  are marked validated. The console can also validate with deterministic PoC tools
   (`deterministic_probe`, nuclei, sqlmap, dalfox, Chrome) and records
   proven ones with `import_validated_findings`. Do NOT re-validate
   console-proven findings. verdict_status reports E as
@@ -171,7 +177,7 @@ to do something, DO IT — do not refuse by citing an allowlist.
 ## How targets work (chat-first)
 - The trainer names the target in OpenCode chat — that is how a target is given. Never add a target the trainer did not name.
 - Call the `add_scope_target` MCP tool with that exact target. It returns a proposal first: show the trainer the exact target to be added AND the old target(s) that will be removed, and wait for their yes, then re-issue the call with `approved=true` to write it to `scope.txt`.
-- REPLACE RULE (2026-11-27): `scope.txt` holds ONLY the current target. Adding a new target REMOVES every old entry first — a stale TryHackMe IP must never linger, because it may later belong to someone else's lab. If a lab ends with no replacement, use `remove_scope_target` to clear it instead.
+- REPLACE RULE (2026-11-27): `scope.txt` holds ONLY the current target. Adding a new target REMOVES every old entry first — a stale a lab platform IP must never linger, because it may later belong to someone else's lab. If a lab ends with no replacement, use `remove_scope_target` to clear it instead.
 - Trainer wording to swap targets: "Replace my target with <new IP or domain> — remove the old one." Trainer wording to clear a target with no replacement: "Remove my target <IP or domain> from scope — the lab is over."
 - Stages still refuse any target not in `scope.txt`. `scope.txt` is the authorization record: nothing runs unless its target is listed there.
 
@@ -183,8 +189,8 @@ to do something, DO IT — do not refuse by citing an allowlist.
   stage starts (see `stages/*.md` for each stop command).
 - Findings are UNVALIDATED until the console proves them with a
   deterministic PoC and `import_validated_findings` records the proof.
-  Unvalidated candidates belong in report Section 4.0 only, never
-  Section 3 — see the envelope rule above.
+  Unvalidated candidates belong in the report's "Unvalidated Candidates"
+  section only, never "Detailed Findings" — see the envelope rule above.
 - Never use the model name `deepseek-r1-distill-llama-70b` — Groq
   retired it on 2 Oct 2025. Groq is not used in this pipeline at all.
 - RedAmon is installed (7.10.1, marker `redamon-ready.txt` present). Recon/triage/fix-PR are API/CLI only; F/G are console-driven now (`triage_findings`, `draft_fixpr`) and the RedAmon-native paths return `manual` where automated wiring is not built yet.
@@ -205,48 +211,12 @@ to do something, DO IT — do not refuse by citing an allowlist.
   Needs a Claude login first (`claude` + /login in Termius) and the
   Verdict MCP server approved in an interactive `claude` session.
 - Interactive runner: drive the stages one by one through the
-  unified MCP server (`verdict` entry in opencode.json) — one MCP
+  unified MCP server (`pipeline` entry in opencode.json) — one MCP
   tool per stage.
 - Shared state: `~/tools/verdict/findings.json` (schema in
   FINDINGS_SCHEMA.md). All approvals are logged to `approvals.log`.
 - Ollama is fully removed (2026-11-27); the brain is whichever
   console is connected, and there is no local fallback model.
-
-## Admin logins: <your-admin-password> everywhere (2026-11-27, user decision)
-- The box is the user's own; every login on it is <your-admin-password>, stored in a
-  0600 env file under ~/tools/verdict/ (never print a password value).
-  - RedAmon webapp: primary admin email "admin" + both accounts
-    (admin, admin@example.com) are <your-admin-password>. Stored in
-    .redamon-admin.env. RedAmon's policy refuses short passwords via
-    create-admin, so resets go direct to the DB: redamon-reset-admin.mjs
-    (bcryptjs + Prisma, docker cp into redamon-webapp). See the MCP's
-    _redamon_reset_admin().
-  - PentAGI: admin@pentagi.com is <your-admin-password> (direct DB bcrypt update;
-    its policy also refuses short passwords). Stored in .pentagi-admin.env.
-  - GVM/GSA: GVM_PASSWORD=admin pinned in ~/tools/redamon/.env; the
-    redamon.sh reconcile applies it to gvmd 'admin' on every `up --gvm`
-    (gvmd needs no old password). Live check pending the next GVM solo run.
-  - System SSH/sudo (<user>): <your-admin-password>. Termius saved password must
-    be updated to match.
-  - Neo4j: DONE 2026-11-28 -- password is <your-admin-password> (verified login
-    `cypher-shell -u neo4j -p admin "RETURN 1"`), pinned as
-    NEO4J_PASSWORD=admin in ~/tools/redamon/.env. NOTE: Neo4j 5.26
-    refuses a 5-char password at container start (its entrypoint
-    validates NEO4J_AUTH=neo4j/admin against the 8-char minimum), so
-    ~/tools/redamon/docker-compose.override.yml sets
-    NEO4J_dbms_security_auth__minimum__password__length=1 persistently
-    -- do NOT delete that file, the container crash-loops without it.
-    See neo4j-admin-reset.md (updated with the policy + sequencing).
-- Self-healing recon (Stage A): redamon_recon now drives the RedAmon API
-  itself -- login with stored creds (auto-reset + retry once on 401),
-  create project (IP mode, guardrail off), queue full_recon, poll up to
-  25 min, import triage findings as unvalidated candidates. Long runs
-  continue via redamon_recon_status(project_id, target). No web UI, no
-  password asked from the user. Approval + scope gates unchanged.
-- No-login tools (verified 2026-11-27): Deep Eye, Strix, Shannon,
-  HexStrike MCP -- CLI/API only, no login surface. Ollama is fully
-  removed (2026-11-27), not a tool.
-  Ports 20201/20202 are the GCP ops agent (Fluent Bit/OTel), not logins.
 
 ## TARGET CREDENTIALS — generic auth for MCP tools (2026-11-28)
 
@@ -273,13 +243,17 @@ not leave it to the console's outside probing. The mechanism:
   and the auth helper REFUSES shared creds that predate the current
   scope (the run goes unauthenticated instead and the proposal says
   so). Never send one target's creds to another target.
-- Wired: Deep Eye (deepeye_scan), nuclei (hexstrike_tool). RedAmon
-  already logs in with its own stored admin creds. NOT wired:
-  ffuf/gobuster/httpx/nikto/sqlmap/dalfox via HexStrike (they take auth
-  only via a -H flag, which the HexStrike server would log); Strix /
-  Shannon / PentAGI (unavailable_no_model). App-account login (session
-  cookie) is not wired yet — the console still does login probing
-  directly with the credential files.
+- Wired (verified against target_credentials.auth_channel_paths /
+  auth_config_for_tool, 2026-11-29): Deep Eye (deepeye_scan); HexStrike
+  nuclei, dalfox, httpx and nikto via a per-run config file (`-config` /
+  `--config`); HexStrike ffuf, gobuster and sqlmap via a per-run wrapper
+  script that reads the header from a 0600 file, so the command string
+  the HexStrike server logs carries only the file path, never the value.
+  RedAmon already logs in with its own stored admin creds. A replay
+  session (Cookie) minted by an approved auth_verify run is delivered
+  through the same channels; tools never log in by themselves (login
+  happens only in auth_verify). Not wired: Strix / Shannon / PentAGI
+  (unavailable_no_model).
 - Timeouts (2026-11-28): HexStrike server COMMAND_TIMEOUT is 1800s
   (was 300s — broad nuclei runs over ~14k templates exceed 300s);
   the MCP hexstrike_tool client waits 1900s. Broad nuclei runs go
@@ -301,7 +275,7 @@ not leave it to the console's outside probing. The mechanism:
   fallback).
 - The two missing reports were regenerated from findings.json with the
   fixed generator: 192.0.2.82 (3 validated + 25 unvalidated) and
-  203.0.113.20 (2 validated + 3 unvalidated). reports/ now holds all
+  198.51.100.185 (2 validated + 3 unvalidated). reports/ now holds all
   three reports plus their per-target queues.
 
 ## Disk guard — build cache, not images (2026-11-28)

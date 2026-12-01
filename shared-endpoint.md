@@ -1,5 +1,9 @@
 # No per-tool model — the console is the only brain (decided 2026-11-27)
 
+> **Amended 2026-12-01:** Strix, Shannon and PentAGI now have headless Claude
+> Code backends installed. The tables below still show the 2026-11-27 state for
+> those three until runtime wiring lands. Deep Eye and RedAmon are unchanged.
+
 ## The design (one brain, deterministic tools)
 
 - **Console brain:** the AI console — OpenCode (model

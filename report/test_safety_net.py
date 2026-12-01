@@ -17,7 +17,7 @@ import sys
 from pathlib import Path
 
 HOME = Path.home()
-PIPE = HOME / "tools" / "pipeline"
+PIPE = HOME / "tools" / "verdict"
 REPORT = PIPE / "report"
 TESTDIR = Path("/tmp/safety-test")
 FPHOME = Path("/tmp/fptest-home")
@@ -217,7 +217,7 @@ def main():
           r.returncode == 2)
 
     # --- run_pipeline.py queue gate ---
-    gate_home = FPHOME / "tools" / "pipeline"
+    gate_home = FPHOME / "tools" / "verdict"
     (gate_home / "reports").mkdir(parents=True, exist_ok=True)
     shutil.copy(queue_path, gate_home / "reports" / "revalidation_queue.json")
     gate_script = FPHOME / "gate_test.py"

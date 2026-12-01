@@ -6,7 +6,7 @@
 set -e
 cd ~/tools/redamon
 PW=$(openssl rand -hex 16)
-printf 'ADMIN_NAME=admin\nADMIN_EMAIL=admin@redamon.local\nADMIN_PASSWORD=%s\n' "$PW" > ~/tools/verdict/.redamon-admin.env
+printf 'ADMIN_NAME=admin\nADMIN_EMAIL=admin@example.com\nADMIN_PASSWORD=%s\n' "$PW" > ~/tools/verdict/.redamon-admin.env
 chmod 600 ~/tools/verdict/.redamon-admin.env
 set -a
 # shellcheck disable=SC1091

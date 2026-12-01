@@ -1,0 +1,105 @@
+diff --git a/core/scanner_engine.py b/core/scanner_engine.py
+index a71bab1..d799b9f 100644
+--- a/core/scanner_engine.py
++++ b/core/scanner_engine.py
+@@ -7,9 +7,43 @@ import time
+ import threading
+ from typing import Dict, List, Optional, Set
+ from urllib.parse import urljoin, urlparse
+-from concurrent.futures import ThreadPoolExecutor, as_completed, TimeoutError as FuturesTimeoutError
++from concurrent.futures import ThreadPoolExecutor, as_completed, wait, FIRST_COMPLETED, TimeoutError as FuturesTimeoutError
+ from datetime import datetime
+ 
++
++class _AbandonOnExit(ThreadPoolExecutor):
++    """ThreadPoolExecutor whose exit does not join stuck workers.
++
++    A plain `with ThreadPoolExecutor()` blocks on exit until every worker has
++    finished, so one URL that never returns hangs the whole scan. Python cannot
++    kill a thread, so the stuck worker is abandoned instead; deep_eye.py ends
++    with os._exit() so the interpreter does not join it at shutdown either.
++    """
++
++    def __exit__(self, exc_type, exc, tb):
++        self.shutdown(wait=False, cancel_futures=True)
++        return False
++
++
++def _completed_before_deadline(future_to_url, budget_s):
++    """Yield futures as they finish, stopping once budget_s has passed.
++
++    as_completed() only yields finished futures, so a stuck URL is never
++    yielded and the per-URL timeout inside the loop never runs. Here every
++    URL still running at the deadline is logged and skipped instead.
++    """
++    pending = set(future_to_url)
++    deadline = time.time() + budget_s
++    while pending:
++        remaining = deadline - time.time()
++        if remaining <= 0:
++            break
++        done, pending = wait(pending, timeout=remaining, return_when=FIRST_COMPLETED)
++        for future in done:
++            yield future
++    for future in pending:
++        logger.warning(f"Timeout scanning {future_to_url[future]} - {budget_s}s budget exhausted, skipping")
++
+ from rich.progress import Progress, SpinnerColumn, TextColumn, BarColumn, TimeElapsedColumn
+ from rich.console import Console
+ 
+@@ -61,7 +95,12 @@ class ScannerEngine:
+             cookies=cookies,
+             config=config
+         )
+-        
++        # 2026-11-30 bug fix: crawl_recursive waits on futures with
++        # self.timeout * 3, but self.timeout was never set, so every crawl
++        # raised AttributeError and the crawler found only the start URL.
++        # Use the HTTP client's own request timeout so both agree.
++        self.timeout = getattr(self.http_client, "timeout", 10)
++
+         self.vulnerability_scanner = VulnerabilityScanner(
+             config=config,
+             http_client=self.http_client
+@@ -376,7 +415,7 @@ class ScannerEngine:
+                 total=None
+             )
+ 
+-            with ThreadPoolExecutor(max_workers=min(self.threads, 10)) as executor:
++            with _AbandonOnExit(max_workers=min(self.threads, 10)) as executor:
+                 while queue:
+                     # Grab a batch from the queue
+                     batch = []
+@@ -632,7 +671,7 @@ class ScannerEngine:
+                 total=len(urls)
+             )
+             
+-            with ThreadPoolExecutor(max_workers=self.threads) as executor:
++            with _AbandonOnExit(max_workers=self.threads) as executor:
+                 future_to_url = {
+                     executor.submit(self.scan_url, url, recon_data): url
+                     for url in urls
+@@ -641,7 +680,9 @@ class ScannerEngine:
+                 # Add timeout to prevent stuck tasks (60 seconds per URL scan)
+                 scan_timeout = self.config.get('scanner', {}).get('scan_url_timeout', 60)
+                 
+-                for future in as_completed(future_to_url):
++                # Per-URL budget for the whole batch, so one stuck URL cannot block the scan.
++                batch_budget = scan_timeout * -(-len(urls) // max(1, self.threads))
++                for future in _completed_before_deadline(future_to_url, batch_budget):
+                     url = future_to_url[future]
+                     try:
+                         # Add timeout for individual result retrieval
+diff --git a/deep_eye.py b/deep_eye.py
+index ec2be52..b31aa18 100755
+--- a/deep_eye.py
++++ b/deep_eye.py
+@@ -466,3 +466,8 @@ def main():
+ 
+ if __name__ == "__main__":
+     main()
++    # Abandoned scan workers must not keep the process alive after the report is written.
++    import os
++    sys.stdout.flush()
++    sys.stderr.flush()
++    os._exit(0)

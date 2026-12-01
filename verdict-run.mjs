@@ -56,20 +56,20 @@
 //   //       envelopeApplied, findingsWritten }
 
 import { spawn, spawnSync } from "node:child_process";
+import { childEnv } from "./console-env.mjs";
 import fs from "node:fs";
 import path from "node:path";
 import readline from "node:readline";
-import { pathToFileURL } from "node:url";
-import os from "node:os";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 export const DEFAULT_MODEL = "opencode/deepseek-v4.1-flash-free";
-export const PIPELINE_DIR = path.join(os.homedir(), "tools", "verdict");
+export const PIPELINE_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)));
 export const MAX_PROMPT_CHARS = 30000; // Windows CreateProcess cap is 32,767
 // Backend envelope validator (F-12): the runner never writes
 // findings.json itself -- it hands the envelope to server.py
 // validate-envelope, which enforces the import rules and writes.
 export const VALIDATOR_PY = path.join(PIPELINE_DIR, "unified-mcp", "server.py");
-export const VALIDATOR_PY_BIN = path.join(os.homedir(), "tools", "hexstrike-ai", "hexstrike_env", "bin", "python");
+export const VALIDATOR_PY_BIN = process.env.VERDICT_PYTHON || path.join(PIPELINE_DIR, ".venv", "bin", "python");
 // Headless agent (opencode.json): MCP tools ONLY. `opencode run` has
 // no --tools flag, so the agent is the allowlist.
 export const HEADLESS_AGENT = "verdict-headless";
@@ -77,6 +77,7 @@ export const HEADLESS_AGENT = "verdict-headless";
 const ALLOWED_MCP_TOOLS = [
   "verdict_status",
   "get_findings",
+  "mfa_submit_code",
   "add_scope_target",
   "remove_scope_target",
   "redamon_recon",
@@ -97,6 +98,50 @@ const ALLOWED_MCP_TOOLS = [
   "mark_stage_na",
   "disk_status",
   "prune_build_cache",
+  "end_of_run",
+  "end_of_run_action",
+  "record_reproduction",
+  "auth_verify",
+  "auth_status",
+  "build_context_graph",
+  "generate_threat_model",
+  "classify_scope_domain",
+  "get_scope_classification",
+  "generate_plan",
+  "update_plan_task",
+  "add_guided_task",
+  "start_run",
+  "get_session_record",
+  "verify_domain",
+  "record_session_event",
+  "audit_finding",
+  "debate_finding",
+  "prove_finding",
+  "validate_finding",
+  "get_evidence_package",
+  "dedup_findings",
+  "record_personalization",
+  "build_attack_paths",
+  "prioritize_findings",
+  "mint_collaborator_token",
+  "collaborator_callbacks",
+  "pause_run",
+  "resume_run",
+  "wait_for_stage_terminal",
+  "cleanup_run",
+  "dry_run",
+  "run_config",
+  "velocity_status",
+  "revalidate_finding",
+  "retest_previous_findings",
+  "diff_scan",
+  "build_fix_package",
+  "record_shield",
+  "retire_shield",
+  "list_shields",
+  "close_finding",
+  "usage_dashboard",
+  "gvm_solo",
 ];
 // OpenCode names MCP tools pipeline_<tool> (Claude Code uses
 // mcp__verdict__<tool>).
@@ -122,9 +167,9 @@ export function findOpencode() {
     const candidate = path.join(dir, "opencode");
     if (fs.existsSync(candidate) && fs.statSync(candidate).isFile()) return candidate;
   }
-  const home = os.homedir();
+  const home = process.env.HOME || "";
   for (const candidate of [
-    path.join(home, ".opencode", "bin", "opencode")
+    path.join(home, ".opencode", "bin", "opencode"),
   ]) {
     if (fs.existsSync(candidate)) return candidate;
   }
@@ -370,7 +415,9 @@ export async function runPipeline(
     // cwd's scope/findings (test isolation; a no-op in production,
     // where cwd == PIPELINE_DIR).
     const args = ["run", fullPrompt, "--format", "json", "--model", model, "--agent", HEADLESS_AGENT, "--dir", PIPELINE_DIR];
-    const child = spawn(bin, args, { cwd, env: { ...process.env, PIPELINE_DIR: cwd }, stdio: ["ignore", "pipe", "pipe"] });
+    // 2026-11-30: no provider key or billing redirect reaches OpenCode either
+    // (console-env.mjs). OpenCode runs on its own login (Zen free models).
+    const child = spawn(bin, args, { cwd, env: childEnv({ ...process.env, PIPELINE_DIR: cwd }), stdio: ["ignore", "pipe", "pipe"] });
     const timer = setTimeout(() => child.kill(), timeoutMs);
 
     let buffer = "", stderr = "", sessionId = null, costUsd = 0, usage = null;

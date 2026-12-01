@@ -1,0 +1,24 @@
+diff --git a/backend/pkg/config/config.go b/backend/pkg/config/config.go
+index fc23d46..90ac213 100644
+--- a/backend/pkg/config/config.go
++++ b/backend/pkg/config/config.go
+@@ -106,2 +106,19 @@ type Config struct {
+ 
++	// === LLM Provider: Claude Code (headless, own-system-only) ===
++	// The `claude` binary is found on PATH unless CLAUDE_CODE_BINARY names
++	// it explicitly. The binary signs itself in with the user's own Claude
++	// subscription login; PentAGI never reads the saved login. MaxConcurrent
++	// bounds simultaneous spawns: plan limits are sized for one person, so
++	// the default is 1.
++	ClaudeCodeBinary        string `env:"CLAUDE_CODE_BINARY"`
++	ClaudeCodeWorkDir       string `env:"CLAUDE_CODE_WORKDIR"`
++	ClaudeCodeMaxConcurrent int    `env:"CLAUDE_CODE_MAX_CONCURRENT" envDefault:"1"`
++	// ClaudeCodePromptArg selects how the prompt argument is passed to
++	// `claude -p`: "" or "stdin" (default) passes no prompt argument and
++	// the prompt goes via stdin; "-" passes "-" as the prompt argument,
++	// for Claude Code versions that require an explicit prompt argument.
++	// Anything else is rejected at provider construction. See
++	// claude-code/runner.go (runOptions.PromptArg).
++	ClaudeCodePromptArg string `env:"CLAUDE_CODE_PROMPT_ARG"`
++
+ 	// Workload Identity Federation, under the names the vendor SDKs read. A

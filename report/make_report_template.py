@@ -28,7 +28,7 @@ script_block = html[script_start:script_end]
 
 assert "$" not in style_block, "unexpected $ in CSS"
 assert "$" not in script_block, "unexpected $ in script"
-assert "192.0.2.14" not in style_block and "192.0.2.14" not in script_block
+assert "192.168.1.14" not in style_block and "192.168.1.14" not in script_block
 
 skeleton = """<!DOCTYPE html>
 <html lang="en">
@@ -220,7 +220,7 @@ print(f"wrote {OUT} ({len(out)} bytes)")
 print(f"CSS block: {len(style_block)} bytes (verbatim from original)")
 print(f"script block: {len(script_block)} bytes (verbatim from original)")
 # Leak check: the template must contain no data from the original report.
-for bad in ["192.0.2.14", "example-vuln-id", "ExampleOrg", "EXAMPLE{", "example-session-id",
-            "examplebank", "ExamplePass123", "192.0.2.14:3000"]:
+for bad in ["192.168.1.14", "fnz-vuln-id", "CosmoAegis", "FBB{", "connect.sid",
+            "firstbyte", "F1rstByt3", "192.168.1.14:3000"]:
     assert bad not in out, f"LEAK in template: {bad}"
 print("leak check passed: no original-report data in report_template.html")

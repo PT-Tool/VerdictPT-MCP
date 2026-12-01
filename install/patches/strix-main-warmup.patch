@@ -1,0 +1,22 @@
+diff --git a/strix/interface/main.py b/strix/interface/main.py
+index 846a35d..40bed48 100644
+--- a/strix/interface/main.py
++++ b/strix/interface/main.py
+@@ -154,8 +154,15 @@ async def warm_up_llm() -> None:
+             )
+             sys.exit(1)
+ 
+-        await preflight_model_connection(raw_model, settings=settings)
+-        logger.info("LLM warm-up succeeded for model %s", (llm.model or "").strip())
++        from strix.claude_code.auth import is_claude_code_model
++
++        if is_claude_code_model(raw_model):
++            # Headless Claude Code backend: there is no LiteLLM route. The runner
++            # runs the claude preflight (pong, read-only tool allow-list) itself.
++            logger.info("LLM warm-up skipped for %s (headless Claude Code backend)", raw_model)
++        else:
++            await preflight_model_connection(raw_model, settings=settings)
++            logger.info("LLM warm-up succeeded for model %s", (llm.model or "").strip())
+ 
+         if settings.dedupe.model:
+             from strix.report.dedupe import resolve_dedupe_model

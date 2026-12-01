@@ -1,6 +1,6 @@
 # Stage D — White-box: UNAVAILABLE (no model) — console reads code directly
 
-**Tool:** Shannon · **Status: UNAVAILABLE_NO_MODEL (decided 2026-11-27)**
+**Tool:** Shannon · **Status: UNAVAILABLE_NO_MODEL until runtime wiring (headless-Claude executor installed 2026-12-01; the 2026-11-27 no-model decision is amended for Shannon)**
 
 Shannon needs model credentials and none are configured. Per the
 trainer's decision there is NO per-tool model / Ollama wiring:

@@ -1,0 +1,68 @@
+diff --git a/apps/worker/src/services/agent-execution.ts b/apps/worker/src/services/agent-execution.ts
+index 0da6eff..78d6348 100644
+--- a/apps/worker/src/services/agent-execution.ts
++++ b/apps/worker/src/services/agent-execution.ts
+@@ -12,7 +12,7 @@
+  * - Load prompt template using AGENTS[agentName].promptTemplate
+  * - Create git checkpoint
+  * - Start audit logging
+- * - Invoke the pi agent via runPiPrompt
++ * - Invoke the Claude agent via runClaudePrompt
+  * - Handle failure (rollback, audit)
+  * - Validate output using AGENTS[agentName].deliverableFilename
+  * - Render the deliverable to disk via the writeDeliverable hook (if provided)
+@@ -22,7 +22,8 @@
+  */
+ 
+ import { fs, path } from 'zx';
+-import { type PiPromptResult, runPiPrompt, validateAgentOutput } from '../ai/pi/pi-executor.js';
++import { runClaudePrompt } from '../ai/claude/claude-executor.js';
++import { type PiPromptResult, validateAgentOutput } from '../ai/pi/pi-executor.js';
+ import { createQueueSubmitTool, getQueueFilename } from '../ai/queue-schemas.js';
+ import type { AuditSession } from '../audit/index.js';
+ import { safeErrorFromCode } from '../audit/safe-fields.js';
+@@ -260,7 +261,7 @@ export class AgentExecutionService {
+       // 5. Execute agent. Vuln agents get a submit tool that captures the structured
+       //    exploitation queue (pi has no JSON-schema output format).
+       const submitTool = createQueueSubmitTool(agentName, distributedConfig?.exploit ?? true);
+-      const result: PiPromptResult = await runPiPrompt(
++      const result: PiPromptResult = await runClaudePrompt(
+         prompt,
+         repoPath,
+         '', // context
+diff --git a/apps/worker/src/services/index.ts b/apps/worker/src/services/index.ts
+index 92389b7..097b746 100644
+--- a/apps/worker/src/services/index.ts
++++ b/apps/worker/src/services/index.ts
+@@ -11,8 +11,8 @@
+  * Services are pure domain logic with no Temporal dependencies.
+  */
+ 
++export { runClaudePrompt } from '../ai/claude/claude-executor.js';
+ export type { PiPromptResult } from '../ai/pi/pi-executor.js';
+-export { runPiPrompt } from '../ai/pi/pi-executor.js';
+ export type { AgentExecutionInput } from './agent-execution.js';
+ export { AgentExecutionService } from './agent-execution.js';
+ export { ConfigLoaderService } from './config-loader.js';
+diff --git a/apps/worker/src/services/validate-authentication.ts b/apps/worker/src/services/validate-authentication.ts
+index 54ecf6f..3bb40da 100644
+--- a/apps/worker/src/services/validate-authentication.ts
++++ b/apps/worker/src/services/validate-authentication.ts
+@@ -15,7 +15,7 @@
+ import { readFile, rm } from 'node:fs/promises';
+ import { defineTool } from '@earendil-works/pi-coding-agent';
+ import { Type } from 'typebox';
+-import { runPiPrompt } from '../ai/pi/pi-executor.js';
++import { runClaudePrompt } from '../ai/claude/claude-executor.js';
+ import type { CapturedSubmitTool } from '../ai/submit-tool.js';
+ import type { AuditSession } from '../audit/index.js';
+ import { safeErrorFromUnknown } from '../audit/safe-fields.js';
+@@ -147,7 +147,7 @@ export async function validateAuthentication(
+   const startTime = Date.now();
+ 
+   const submitTool = createAuthSubmitTool();
+-  const result = await runPiPrompt(
++  const result = await runClaudePrompt(
+     prompt,
+     repoPath,
+     '',

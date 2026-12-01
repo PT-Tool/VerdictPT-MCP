@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
-"""Envelope CLI tests against the TEMP pipeline copy
-(/tmp/test-verdict-impl). The real ~/tools/verdict files are NEVER
-touched. Scope is TEST-NET-1 (192.0.2.1) only.
+"""Envelope CLI tests against a per-run TEMP pipeline copy (a fresh
+tempfile.mkdtemp dir; see _harness.py). The real ~/tools/pipeline files are
+NEVER touched. Scope is TEST-NET-1 (192.0.2.1) only, and this suite seeds its
+own scope.txt, so it does not depend on any other suite's leftovers.
 Each case runs `server.py --validate-envelope <file> --target 192.0.2.1`
 and checks the exit code + the findings.json effect.
 Usage: <hexstrike venv python> test_envelope_cli.py
@@ -9,18 +10,23 @@ Usage: <hexstrike venv python> test_envelope_cli.py
 import hashlib
 import json
 import os
+import shutil
 import subprocess
 import sys
 from pathlib import Path
 
-HERE = Path("/tmp/test-verdict-impl")
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from _harness import MODULES, new_run_dir  # noqa: E402
+
+HERE = new_run_dir("verdict-envelope-")
 SERVER = HERE / "unified-mcp" / "server.py"
-PYTHON = os.environ.get("MCP_TEST_PYTHON", os.path.expanduser("~/tools/hexstrike-ai/hexstrike_env/bin/python"))
+_LIVE_MCP = Path(__file__).resolve().parent.parent
+PYTHON = os.environ.get("MCP_TEST_PYTHON", sys.executable)
 SEED = HERE / "findings.seed.json"
 
 _CANON_FINDINGS = {'findings': [{'stage': 'B', 'tool': 'deepeye', 'target': '192.0.2.1', 'title': 'Test candidate: missing security header', 'finding': 'Test candidate: missing security header', 'severity': 'low', 'fingerprint': 'test-fp-0001', 'url': 'http://192.0.2.1/', 'category': 'headers', 'poc_status': 'unvalidated', 'evidence': 'header absent in probe response', 'confidence': 'low', 'rationale': 'needs a PoC before any validated claim'}, {'stage': 'A', 'tool': 'redamon', 'target': '192.0.2.1', 'title': 'Test candidate: open port 80', 'finding': 'Test candidate: open port 80', 'severity': 'info', 'fingerprint': 'test-fp-0002', 'url': 'http://192.0.2.1:80/', 'category': 'ports', 'poc_status': 'unvalidated', 'evidence': 'Port 80 open', 'confidence': 'low', 'rationale': 'needs a PoC before any validated claim'}]}
 # server.py takes PIPELINE_DIR from the environment (default
-# ~/tools/verdict) -- point it at the TEMP copy, never the real dir.
+# ~/tools/pipeline) -- point it at the TEMP copy, never the real dir.
 ENV = {**os.environ, "PIPELINE_DIR": str(HERE)}
 
 PASS = 0
@@ -35,6 +41,20 @@ def check(name, cond, extra=""):
     else:
         FAIL += 1
         print(f"FAIL: {name} :: {extra}")
+
+
+def _refresh_temp_copy():
+    """Refresh the temp copy from the LIVE modules (same list as
+    test_mcp_impl.py). This suite runs server.py from the temp
+    copy; without the refresh it tests a stale server (Phase 5:
+    the temp copy lacked fixloop_reporting.py, so every case
+    crashed on import). Only READS the live files and writes into
+    /tmp -- the real pipeline files are never touched."""
+    (HERE / "unified-mcp").mkdir(parents=True, exist_ok=True)
+    for _mod in MODULES:
+        _src = _LIVE_MCP / _mod
+        if _src.exists():
+            shutil.copy(_src, HERE / "unified-mcp" / _mod)
 
 
 def md5(p):
@@ -64,6 +84,7 @@ def run_envelope(payload, target="192.0.2.1"):
 
 def main():
     global PASS, FAIL
+    _refresh_temp_copy()
     # Self-seed the canonical fixture (the old setup step provided it):
     # two unvalidated candidates for TEST-NET-1 -- the missing-header
     # candidate (fp-0001, flipped in case 5) and the open-port-80 candidate
@@ -71,6 +92,11 @@ def main():
     # hermetic whether it runs standalone or after the impl test.
     (HERE / "findings.json").write_text(json.dumps(_CANON_FINDINGS, indent=2))
     SEED.write_bytes((HERE / "findings.json").read_bytes())
+    # Self-seed the scope. validate-envelope refuses every entry when
+    # scope.txt is empty, and this suite used to pass only because an
+    # earlier suite left "192.0.2.1" in the shared dir (the root cause of
+    # the 17/18 flake). Seeding here makes the suite order-independent.
+    (HERE / "scope.txt").write_text("192.0.2.1\n")
 
     # 1. Malformed: not a dict with a findings list -> exit 2, unchanged.
     reset()

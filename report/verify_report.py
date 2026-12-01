@@ -150,9 +150,9 @@ def main():
                   str(actions))
 
     # 10. LEAK CHECK — nothing from the template's example target
-    leaks = ["192.0.2.14", "example-vuln-id", "ExampleOrg", "EXAMPLE{",
-             "example-session-id", "examplebank", "ExamplePass123", "000000", "111111",
-             "222222", "Example Bank", "example_app_user", "example_manager"]
+    leaks = ["192.168.1.14", "fnz-vuln-id", "CosmoAegis", "FBB{",
+             "connect.sid", "firstbyte", "F1rstByt3", "762369", "555610",
+             "191632", "First Byte Bank", "fbb_app_user", "vault_manager"]
     found = [bad for bad in leaks if bad in text]
     check("no leaked template data", not found, str(found))
 

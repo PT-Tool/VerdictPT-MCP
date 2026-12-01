@@ -35,8 +35,17 @@ EOF
 [ -f "$PIPE/setup.env" ] && bad "setup.env still exists -- it was removed 2026-11-27 (no per-tool model wiring)" || ok "setup.env gone (no per-tool model wiring)"
 grep -q "_load_setup_env\|SETUP_ENV_FILE" "$PIPE/unified-mcp/server.py" \
   && bad "server.py still loads a model env file" || ok "server.py loads no model env file"
-grep -q "STRIX_LLM=" "$PIPE/unified-mcp/server.py" \
-  && bad "server.py still sets STRIX_LLM" || ok "server.py sets no STRIX_LLM"
+# 2026-12-01 amendment: Strix routes through a headless claude-code backend
+# with NO model name -- the console's /model choice applies. STRIX_LLM must
+# therefore be exactly 'claude-code/' (never a concrete model name, which
+# would be the prohibited per-tool-model pattern).
+if grep -q "STRIX_LLM=" "$PIPE/unified-mcp/server.py"; then
+  grep -q "STRIX_LLM=claude-code/" "$PIPE/unified-mcp/server.py" \
+    && ok "server.py STRIX_LLM is claude-code/ (headless backend, no model name)" \
+    || bad "server.py STRIX_LLM is set to a model name (must be claude-code/)"
+else
+  ok "server.py sets no STRIX_LLM"
+fi
 for f in "$PIPE/strix-env.sh" "$PIPE/shannon-env.sh" "$PIPE/shannon-models.json"; do
   [ -f "$f" ] && bad "removed file still present: $f" || ok "removed: $(basename "$f")"
 done
@@ -99,9 +108,12 @@ grep -q "^CAPTURE_PROXY_PORT=8889" "$HOME/tools/redamon/.env" \
 [ -f "$PIPE/.redamon-admin.env" ] && [ "$(stat -c %a "$PIPE/.redamon-admin.env")" = "600" ] \
   && ok "RedAmon admin credentials stored (0600, values never printed)" \
   || gap "RedAmon admin not created yet -- one-time: bash $PIPE/redamon_admin_setup.sh"
-grep -q "^1$" "$HOME/tools/redamon-admin-check.log" 2>/dev/null \
-  && ok "RedAmon admin account verified present (check-admin=1)" \
-  || gap "RedAmon admin presence not verified in redamon-admin-check.log"
+# Live check (the setup log was a one-time artefact and is not kept): ask the
+# running RedAmon webapp whether its admin exists. Stack down = GAP, not FAIL.
+RA_ADMIN=$(cd "$HOME/tools/redamon" 2>/dev/null && timeout 60 docker compose exec -T webapp node scripts/check-admin.mjs 2>/dev/null | tr -d '[:space:]')
+if [[ "$RA_ADMIN" =~ ^[1-9][0-9]*$ ]]; then ok "RedAmon admin account verified present (live check-admin=$RA_ADMIN)"
+elif [ -z "$RA_ADMIN" ]; then gap "RedAmon stack not reachable -- admin presence not checked (start it: ./redamon.sh up)"
+else gap "RedAmon admin check returned '$RA_ADMIN' (expected at least 1)"; fi
 
 # --- HexStrike / MCP / tools ---
 "$HOME/tools/hexstrike-ai/hexstrike_env/bin/python" -m py_compile "$PIPE/unified-mcp/server.py" \
@@ -130,12 +142,23 @@ grep -q "matches_target" "$PIPE/report/generate_report.py" \
   && ok "generate_report.py filters findings by --target" || bad "generate_report.py has no --target filter"
 grep -q "revalidation_queue_{sanitize_filename" "$PIPE/report/generate_report.py" \
   && ok "generate_report.py writes per-target revalidation queues" || bad "generate_report.py still writes a single revalidation_queue.json"
-[ -f "$PIPE/.target-basic-auth.env" ] && [ "$(stat -c %a "$PIPE/.target-basic-auth.env")" = "600" ] \
-  && ok "target basic-auth credentials stored (0600, values never printed)" \
-  || gap "no stored target basic-auth credentials -- Stage B runs unauthenticated on 401 targets"
-[ -f "$PIPE/.target-app-accounts.env" ] && [ "$(stat -c %a "$PIPE/.target-app-accounts.env")" = "600" ] \
-  && ok "target app-account credentials stored (0600, values never printed)" \
-  || gap "no stored target app-account credentials -- console probing uses them when present"
+# Basic-auth creds are per-target (.target-basic-auth-<host>.env). The shared
+# file only holds the CURRENT target and is quarantined on scope change.
+BA_SCOPE_HOST=$(grep -v '^#' "$PIPE/scope.txt" | grep -v '^$' | head -1 | sed -E 's#^[a-zA-Z]+://##; s#[/:].*$##' | tr '.' '_')
+BA_FILE="$PIPE/.target-basic-auth-${BA_SCOPE_HOST}.env"
+[ -f "$BA_FILE" ] || BA_FILE="$PIPE/.target-basic-auth.env"
+[ -f "$BA_FILE" ] && [ "$(stat -c %a "$BA_FILE")" = "600" ] \
+  && ok "target basic-auth credentials stored for scope host ${BA_SCOPE_HOST} (0600, values never printed)" \
+  || gap "no stored target basic-auth credentials for scope host ${BA_SCOPE_HOST} -- a Basic-protected target will be refused by the auth guard"
+# App-account creds are per-target (.target-app-accounts-<host>.env); the shared
+# .target-app-accounts.env only holds the CURRENT scope target and is quarantined
+# on scope change. Check the current scope host's file first, shared as fallback.
+APP_SCOPE_HOST=$(grep -v '^#' "$PIPE/scope.txt" | grep -v '^$' | head -1 | sed -E 's#^[a-zA-Z]+://##; s#[/:].*$##' | tr '.' '_')
+APP_ACCT_FILE="$PIPE/.target-app-accounts-${APP_SCOPE_HOST}.env"
+[ -f "$APP_ACCT_FILE" ] || APP_ACCT_FILE="$PIPE/.target-app-accounts.env"
+[ -f "$APP_ACCT_FILE" ] && [ "$(stat -c %a "$APP_ACCT_FILE")" = "600" ] \
+  && ok "target app-account credentials stored for scope host ${APP_SCOPE_HOST} (0600, values never printed)" \
+  || gap "no stored target app-account credentials for scope host ${APP_SCOPE_HOST} -- console probing uses them when present"
 
 # --- Headless enforcement + envelope + staleness (2026-11-28 implementation) ---
 # These checks must NOT pass merely because AI is off: they verify the
@@ -144,8 +167,8 @@ grep -q '"--tools"' "$PIPE/claude-run.mjs" && grep -q 'ALLOWED_MCP_TOOLS.join' "
   && ok "claude-run.mjs: strict --tools allowlist (MCP tools only)" || bad "claude-run.mjs has no strict --tools allowlist"
 grep -q '"--agent", HEADLESS_AGENT' "$PIPE/verdict-run.mjs" && grep -q 'HEADLESS_AGENT = "verdict-headless"' "$PIPE/verdict-run.mjs" \
   && ok "verdict-run.mjs: headless runs use the verdict-headless agent" || bad "verdict-run.mjs does not pass --agent verdict-headless"
-python3 -c "import json; a=json.load(open('$PIPE/opencode.json'))['agent']['verdict-headless']; assert a['permission']=={'*':'deny','verdict_*':'allow'}; assert sum(1 for k,v in a['tools'].items() if k.startswith('verdict_') and v)==22; assert all(not v for k,v in a['tools'].items() if not k.startswith('verdict_'))" 2>/dev/null \
-  && ok "opencode.json: verdict-headless agent (22 verdict_* tools, all built-ins false, * deny / verdict_* allow)" || bad "opencode.json verdict-headless agent is wrong or missing"
+python3 -c "import json; a=json.load(open('$PIPE/opencode.json'))['agent']['verdict-headless']; assert a['permission']=={'*':'deny','verdict_*':'allow'}; assert sum(1 for k,v in a['tools'].items() if k.startswith('verdict_') and v)==65; assert all(not v for k,v in a['tools'].items() if not k.startswith('verdict_'))" 2>/dev/null \
+  && ok "opencode.json: verdict-headless agent (65 verdict_* tools, all built-ins false, * deny / verdict_* allow)" || bad "opencode.json verdict-headless agent is wrong or missing"
 grep -q "validate-envelope" "$PIPE/claude-run.mjs" && grep -q "validate-envelope" "$PIPE/verdict-run.mjs" \
   && ok "both runners route envelopes through the backend validator" || bad "a runner does not route its envelope through the backend validator"
 grep -q "def apply_envelope_payload" "$PIPE/unified-mcp/server.py" && grep -q '"--validate-envelope"' "$PIPE/unified-mcp/server.py" \
@@ -156,8 +179,69 @@ grep -q "invalidate_shared_creds" "$PIPE/unified-mcp/server.py" \
   && ok "server.py: add/remove_scope_target quarantines stored creds on scope change" || bad "server.py does not quarantine creds on scope change"
 grep -q "def deterministic_probe" "$PIPE/unified-mcp/server.py" \
   && ok "server.py: deterministic_probe tool registered" || bad "server.py has no deterministic_probe tool"
-[ "$(grep -c '@mcp.tool()' "$PIPE/unified-mcp/server.py")" = "22" ] \
-  && ok "server.py: 22 MCP tools registered" || bad "server.py does not have 22 MCP tools (got $(grep -c '@mcp.tool()' "$PIPE/unified-mcp/server.py"))"
+[ "$(grep -c '@mcp.tool()' "$PIPE/unified-mcp/server.py")" = "67" ] \
+  && ok "server.py: 67 MCP tools registered" || bad "server.py does not have 67 MCP tools (got $(grep -c '@mcp.tool()' "$PIPE/unified-mcp/server.py"))"
+# Phase 3 (Context + planning, 2026-11-29): context graph, STRIDE threat
+# model, scope classification, test plan, playbook session record.
+for _t in build_context_graph generate_threat_model classify_scope_domain get_scope_classification generate_plan update_plan_task add_guided_task start_run get_session_record verify_domain record_session_event; do
+  grep -q "def $_t" "$PIPE/unified-mcp/server.py" \
+    && ok "server.py: Phase 3 tool $_t registered" || bad "server.py has no Phase 3 tool $_t"
+done
+grep -q "def _verified_domain_check" "$PIPE/unified-mcp/server.py" && grep -q "def _domain_refusal" "$PIPE/unified-mcp/server.py" \
+  && ok "server.py: verified-domain check + refusal helper present" || bad "server.py has no verified-domain check"
+grep -q "context_planning" "$PIPE/unified-mcp/server.py" \
+  && ok "server.py: imports context_planning (Phase 3 module)" || bad "server.py does not import context_planning"
+# Phase 4 (Discovery + validation smarts, 2026-11-29): audit/debate/prove/
+# validate, evidence package, patch dedup, personalization, attack paths,
+# prioritization, collaborator, pause/resume, wait-for-terminal, cleanup,
+# dry run, run config, velocity.
+for _t in audit_finding debate_finding prove_finding validate_finding get_evidence_package dedup_findings record_personalization build_attack_paths prioritize_findings mint_collaborator_token collaborator_callbacks pause_run resume_run wait_for_stage_terminal cleanup_run dry_run run_config velocity_status; do
+  grep -q "def $_t" "$PIPE/unified-mcp/server.py" \
+    && ok "server.py: Phase 4 tool $_t registered" || bad "server.py has no Phase 4 tool $_t"
+done
+grep -q "discovery_validation" "$PIPE/unified-mcp/server.py" \
+  && ok "server.py: imports discovery_validation (Phase 4 module)" || bad "server.py does not import discovery_validation"
+"$HOME/tools/hexstrike-ai/hexstrike_env/bin/python" -m py_compile "$PIPE/unified-mcp/discovery_validation.py" \
+  && ok "discovery_validation.py compiles" || bad "discovery_validation.py does not compile"
+if grep -i "captcha" "$PIPE/unified-mcp/discovery_validation.py" | grep -vi "parked" | grep -q .; then
+  bad "discovery_validation.py mentions captcha outside a PARKED note (captcha is parked -- no mechanism)"
+else
+  ok "discovery_validation.py: no captcha mechanism (parked)"
+fi
+# Phase 5 (Fix loop + reporting, 2026-11-29): revalidation jobs,
+# retest-previous-first, diff scan, fix packages, shield-before-
+# patch, honest coverage, usage dashboard. Taxonomy gap fix:
+# "broken-access-control" class in discovery_validation.py.
+for _t in revalidate_finding retest_previous_findings diff_scan build_fix_package record_shield retire_shield list_shields close_finding usage_dashboard; do
+  grep -q "def $_t" "$PIPE/unified-mcp/server.py" \
+    && ok "server.py: Phase 5 tool $_t registered" || bad "server.py has no Phase 5 tool $_t"
+done
+grep -q "fixloop_reporting" "$PIPE/unified-mcp/server.py" \
+  && ok "server.py: imports fixloop_reporting (Phase 5 module)" || bad "server.py does not import fixloop_reporting"
+"$HOME/tools/hexstrike-ai/hexstrike_env/bin/python" -m py_compile "$PIPE/unified-mcp/fixloop_reporting.py" \
+  && ok "fixloop_reporting.py compiles" || bad "fixloop_reporting.py does not compile"
+"$HOME/tools/hexstrike-ai/hexstrike_env/bin/python" -m py_compile "$PIPE/unified-mcp/surface_catalog.py" \
+  && ok "surface_catalog.py compiles" || bad "surface_catalog.py does not compile"
+"$HOME/tools/hexstrike-ai/hexstrike_env/bin/python" -m py_compile "$PIPE/unified-mcp/discovery_spec.py" \
+  && ok "discovery_spec.py compiles" || bad "discovery_spec.py does not compile"
+if grep -i "captcha" "$PIPE/unified-mcp/fixloop_reporting.py" | grep -vi "parked" | grep -q .; then
+  bad "fixloop_reporting.py mentions captcha outside a PARKED note (captcha is parked -- no mechanism)"
+else
+  ok "fixloop_reporting.py: no captcha mechanism (parked)"
+fi
+grep -q '"broken-access-control"' "$PIPE/unified-mcp/discovery_validation.py" \
+  && ok "discovery_validation.py: broken-access-control class present (taxonomy gap fix)" || bad "discovery_validation.py has no broken-access-control class"
+grep -q 'COVERAGE_HTML' "$PIPE/report/generate_report.py" && grep -q 'COVERAGE_HTML' "$PIPE/report/report_template.html" \
+  && ok "report generator + template: §2.4 Coverage present (honest report)" || bad "report generator/template missing §2.4 Coverage"
+grep -q -- "--stage-state" "$PIPE/unified-mcp/server.py" \
+  && ok "server.py: generate_report passes --stage-state to the generator" || bad "server.py does not pass --stage-state to the generator"
+"$HOME/tools/hexstrike-ai/hexstrike_env/bin/python" -m py_compile "$PIPE/unified-mcp/context_planning.py" \
+  && ok "context_planning.py compiles" || bad "context_planning.py does not compile"
+if grep -i "captcha" "$PIPE/unified-mcp/context_planning.py" | grep -vi "parked" | grep -q .; then
+  bad "context_planning.py mentions captcha outside a PARKED note (captcha is parked -- no mechanism)"
+else
+  ok "captcha PARKED in context_planning.py (no mechanism)"
+fi
 if grep -h -- "--dangerously-skip-permissions" "$PIPE/unified-mcp/server.py" "$PIPE/unified-mcp/target_credentials.py" "$PIPE/verdict-run.mjs" "$PIPE/claude-run.mjs" 2>/dev/null | grep -v "NEVER" | grep -q .; then
   bad "--dangerously-skip-permissions used in pipeline code"
 else
@@ -228,6 +312,56 @@ after = mod._disk_info()
 assert after["docker"]["build_cache"] == before, "proposal-only prune changed the build cache"
 print("disk_status live values match df + docker system df; prune_build_cache refuses without approval and deletes nothing")
 PYEOF
+
+# --- console environment: key and source variables are removed before a console starts
+if node -e 'import("'"$PIPE"'/console-env.mjs").then(m => { const e = {ANTHROPIC_API_KEY:"x", CLAUDE_CODE_USE_VERTEX:"1", COMMAND_CODE_API_KEY:"x", OPENAI_API_KEY:"x", PATH:"/p"}; const c = m.childEnv(e); if (Object.keys(c).some(k => m.BILLING_ENV_VARS.includes(k)) || c.PATH !== "/p") process.exit(1); if (Object.keys(e).filter(k => m.BILLING_ENV_VARS.includes(k)).length !== 4) process.exit(1); })' 2>/dev/null; then
+  ok "console-env.mjs removes every key/source variable from the child environment"
+else
+  bad "console-env.mjs does not remove every key/source variable"
+fi
+for f in claude-run.mjs verdict-run.mjs; do
+  grep -q "childEnv" "$PIPE/$f" && ok "$f: child environment goes through childEnv" || bad "$f spawns a console with the raw environment"
+done
+if grep -q 'delete env.ANTHROPIC_API_KEY' "$PIPE/claude-run.mjs"; then bad "claude-run.mjs still uses the old two-variable strip"; else ok "claude-run.mjs: no old two-variable strip left"; fi
+live_keys=$(env | grep -E -c "^(ANTHROPIC_API_KEY|ANTHROPIC_AUTH_TOKEN|CLAUDE_CODE_OAUTH_TOKEN|COMMAND_CODE_API_KEY|OPENAI_API_KEY|GROQ_API_KEY|OPENROUTER_API_KEY|DEEPSEEK_API_KEY|GEMINI_API_KEY)=" || true)
+if [ "${live_keys:-0}" = "0" ]; then
+  ok "this shell has no model/provider key or billing variable set"
+else
+  bad "$live_keys billing/key variable(s) set in this shell's environment"
+fi
+if grep -l -E '"apiKeyHelper"' "$HOME/.claude/settings.json" "$HOME/.claude/settings.local.json" "$PIPE/.claude/settings.json" "$PIPE/.claude/settings.local.json" 2>/dev/null | grep -q .; then
+  bad "a Claude Code settings file sets apiKeyHelper"
+else
+  ok "no Claude Code settings file sets apiKeyHelper"
+fi
+if python3 - "$HOME/tools/deep-eye/config" <<'PYEOF' 2>/dev/null
+import glob, os, re, sys
+d = sys.argv[1]
+hits = []
+for f in [os.path.join(d, "config.yaml"), os.path.join(d, "config.example.yaml")] + sorted(glob.glob(os.path.join(d, "config.yaml.bak-*"))):
+    for ln in open(f, encoding="utf-8"):
+        m = re.match(r"^\s*api_key:\s*(.*?)\s*(#.*)?$", ln)
+        if m and m.group(1) not in ('""', "''", ""):
+            hits.append(os.path.basename(f))
+sys.exit(1 if hits else 0)
+PYEOF
+then ok "Deep Eye configs (live, example and backups): no plaintext api_key value"; else bad "Deep Eye config still holds a plaintext api_key value"; fi
+if grep -q -E '^(STRIX_LLM|LLM_API_BASE|LLM_API_KEY)=' "$HOME/tools/strix/.env" 2>/dev/null; then bad "tools/strix/.env sets a model (STRIX_LLM/LLM_API_BASE/LLM_API_KEY)"; else ok "tools/strix/.env: no model or key set"; fi
+
+# --- 2026-11-30: three consoles, one rule (Claude Code, OpenCode, Command Code)
+for f in console-env.mjs claude-run.mjs verdict-run.mjs commandcode-run.mjs console-run.mjs; do
+  node --check "$PIPE/$f" 2>/dev/null && ok "$f parses" || bad "$f does not parse"
+done
+if node -e 'import("'"$PIPE"'/commandcode-run.mjs").then(m => process.exit(m.lockdownProblems().length ? 1 : 0))' 2>/dev/null; then
+  ok "Command Code lockdown intact (dont-ask, MCP-only allow list, read/shell/write denied)"
+else
+  bad "Command Code lockdown is missing or weakened (commandcode-headless/.commandcode/settings.json)"
+fi
+if node -e 'import("'"$PIPE"'/console-run.mjs").then(m => { let refused = false; try { m.resolveModel("opencode","glm"); } catch { refused = true; } if (!refused) process.exit(1); if (m.resolveModel("commandcode","glm") !== "z-ai/glm-5.3-flash") process.exit(1); if (m.resolveModel("commandcode","deepseek") !== "deepseek/deepseek-v4.1-flash") process.exit(1); })' 2>/dev/null; then
+  ok "console-run: deepseek and glm map to each console's model; glm is refused where it is not offered"
+else
+  bad "console-run model mapping is wrong"
+fi
 
 echo "---"
 echo "scope.txt: $(grep -v '^#' "$PIPE/scope.txt" | grep -v '^$' | tr '\n' ' ')"

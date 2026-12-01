@@ -9,15 +9,11 @@
 // It launches the OFFICIAL `claude` binary already installed on this
 // box, headless, with `claude -p`. Claude Code authenticates itself
 // with the user's saved login (~/.claude/.credentials.json, from
-// /login). This script NEVER reads, copies, or forwards any
-// credential, never holds an API key, and never wraps the subscription
-// login behind our own API key/endpoint. Each run is a fresh session;
-// only the login is shared, not chat history. Usage counts against
-// the user's Claude plan. This runner uses the subscription login
-// only — it does NOT route to DeepSeek/Ollama or any API key.
-// (ANTHROPIC_API_KEY / CLAUDE_CODE_OAUTH_TOKEN are stripped from the
-// child environment so the binary cannot silently switch to API or
-// token billing instead of the saved login.)
+// /login). This script never reads, copies, or forwards that login and
+// never holds an API key. Each run is a fresh session; only the login is
+// shared, not chat history. Usage counts against the user's Claude plan.
+// Variables that select another key or billing source are removed from the
+// child environment, so the saved login is the one in use.
 //
 // Safety rules baked into this runner (career-ops lessons):
 //  - STRICT ALLOWLIST ONLY — never a deny-list. Claude Code is
@@ -79,32 +75,47 @@
 //
 // Module:
 //   import { runClaudePipeline } from "./claude-run.mjs";
-//   const r = await runClaudePipeline("Plan Stage B for 192.0.2.44", {
-//     target: "192.0.2.44",
+//   const r = await runClaudePipeline("Plan Stage B for 192.0.2.142", {
+//     target: "192.0.2.142",
 //   });
 //   // r = { text, isError, costUsd, durationMs, sessionId, usage,
 //   //       envelopeApplied, findingsWritten }
 
 import { spawn, spawnSync } from "node:child_process";
+import { childEnv } from "./console-env.mjs";
 import fs from "node:fs";
 import path from "node:path";
 import readline from "node:readline";
-import { pathToFileURL } from "node:url";
-import os from "node:os";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
-export const PIPELINE_DIR = path.join(os.homedir(), "tools", "verdict");
+export const PIPELINE_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)));
 // Backend envelope validator (F-12): the runner never writes
 // findings.json itself -- it hands the envelope to server.py
 // validate-envelope, which enforces the import rules and writes.
 export const VALIDATOR_PY = path.join(PIPELINE_DIR, "unified-mcp", "server.py");
-export const VALIDATOR_PY_BIN = path.join(os.homedir(), "tools", "hexstrike-ai", "hexstrike_env", "bin", "python");
+export const VALIDATOR_PY_BIN = process.env.VERDICT_PYTHON || path.join(PIPELINE_DIR, ".venv", "bin", "python");
 export const MAX_PROMPT_CHARS = 30000; // Windows CreateProcess cap is 32,767
 // No DEFAULT_MODEL: without --model, Claude Code uses the model from
 // the user's saved login. Do NOT hardcode a model the user hasn't chosen.
 export const DEFAULT_MODEL = null;
 
-// The 22 unified Verdict MCP tools (read from unified-mcp/server.py —
+// The 62 unified Verdict MCP tools (read from unified-mcp/server.py —
 // do not guess names). Claude Code names MCP tools mcp__<server>__<tool>.
+// Phase 2 (2026-11-29) added auth_verify + auth_status.
+// Phase 3 (2026-11-29) added build_context_graph, generate_threat_model,
+// classify_scope_domain, get_scope_classification, generate_plan,
+// update_plan_task, add_guided_task, start_run, get_session_record,
+// verify_domain, record_session_event.
+// Phase 4 (2026-11-29) added audit_finding, debate_finding, prove_finding,
+// validate_finding, get_evidence_package, dedup_findings,
+// record_personalization, build_attack_paths, prioritize_findings,
+// mint_collaborator_token, collaborator_callbacks, pause_run, resume_run,
+// wait_for_stage_terminal, cleanup_run, dry_run, run_config,
+// velocity_status.
+// Phase 5 (2026-11-29) added revalidate_finding,
+// retest_previous_findings, diff_scan, build_fix_package,
+// record_shield, retire_shield, list_shields, close_finding,
+// usage_dashboard.
 const MCP_SERVER = "verdict";
 const PIPELINE_TOOLS = [
   "verdict_status",
@@ -129,6 +140,51 @@ const PIPELINE_TOOLS = [
   "mark_stage_na",
   "disk_status",
   "prune_build_cache",
+  "end_of_run",
+  "end_of_run_action",
+  "record_reproduction",
+  "auth_verify",
+  "mfa_submit_code",
+  "auth_status",
+  "build_context_graph",
+  "generate_threat_model",
+  "classify_scope_domain",
+  "get_scope_classification",
+  "generate_plan",
+  "update_plan_task",
+  "add_guided_task",
+  "start_run",
+  "get_session_record",
+  "verify_domain",
+  "record_session_event",
+  "audit_finding",
+  "debate_finding",
+  "prove_finding",
+  "validate_finding",
+  "get_evidence_package",
+  "dedup_findings",
+  "record_personalization",
+  "build_attack_paths",
+  "prioritize_findings",
+  "mint_collaborator_token",
+  "collaborator_callbacks",
+  "pause_run",
+  "resume_run",
+  "wait_for_stage_terminal",
+  "cleanup_run",
+  "dry_run",
+  "run_config",
+  "velocity_status",
+  "revalidate_finding",
+  "retest_previous_findings",
+  "diff_scan",
+  "build_fix_package",
+  "record_shield",
+  "retire_shield",
+  "list_shields",
+  "close_finding",
+  "usage_dashboard",
+  "gvm_solo",
 ];
 export const ALLOWED_MCP_TOOLS = PIPELINE_TOOLS.map((t) => `mcp__${MCP_SERVER}__${t}`);
 
@@ -152,9 +208,9 @@ export function findClaude() {
     const candidate = path.join(dir, "claude");
     if (fs.existsSync(candidate) && fs.statSync(candidate).isFile()) return candidate;
   }
-  const home = os.homedir();
+  const home = process.env.HOME || "";
   for (const candidate of [
-    path.join(home, ".local", "bin", "claude")
+    path.join(home, ".local", "bin", "claude"),
   ]) {
     if (fs.existsSync(candidate)) return candidate;
   }
@@ -204,7 +260,7 @@ function askYesNo(question) {
  */
 export function checkMcpApproval(bin, cwd, timeoutMs = 30_000) {
   return new Promise((resolve) => {
-    const child = spawn(bin, ["mcp", "list"], { cwd, env: process.env, stdio: ["ignore", "pipe", "pipe"] });
+    const child = spawn(bin, ["mcp", "list"], { cwd, env: childEnv(process.env), stdio: ["ignore", "pipe", "pipe"] });
     const timer = setTimeout(() => { child.kill(); resolve("unknown"); }, timeoutMs);
     let out = "";
     child.stdout.setEncoding("utf8");
@@ -384,7 +440,7 @@ export async function runClaudePipeline(
 
   const proposal = [
     "PIPELINE PROPOSAL (Claude Code) — read before approving:",
-    `  console       : claude -p (user's saved Claude login; no API key)`,
+    `  console       : claude -p (saved Claude login)`,
     `  model         : ${model || "(login default — no model hardcoded)"}`,
     `  target        : ${target || "(none — planning only, no tool will run)"}`,
     `  stages        : ${stageList.length ? stageList.join(", ") : "(none specified — follow the prompt)"}`,
@@ -468,13 +524,12 @@ export async function runClaudePipeline(
     if (model) args.push("--model", model);
 
     // The binary authenticates itself from the user's saved login.
-    // Strip env vars that would redirect billing/auth away from it.
+    // Remove env vars that select another key or billing source.
     // PIPELINE_DIR is the run cwd so the MCP server the session
     // connects to reads the run cwd's scope/findings (test isolation;
     // a no-op in production, where cwd == PIPELINE_DIR).
-    const env = { ...process.env, PIPELINE_DIR: cwd };
-    delete env.ANTHROPIC_API_KEY;
-    delete env.CLAUDE_CODE_OAUTH_TOKEN;
+    // Every such variable is removed (console-env.mjs).
+    const env = childEnv({ ...process.env, PIPELINE_DIR: cwd });
 
     const child = spawn(bin, args, { cwd, env, stdio: ["ignore", "pipe", "pipe"] });
     const timer = setTimeout(() => child.kill(), timeoutMs);

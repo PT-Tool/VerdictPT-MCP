@@ -2,7 +2,7 @@
 """Append the report-stage section to the pipeline README. Idempotent."""
 from pathlib import Path
 
-p = Path.home() / "tools" / "verdict" / "README.md"
+p = Path(__file__).resolve().parent.parent / "README.md"
 t = p.read_text()
 if "## Report stage" in t:
     print("README: report stage section already present")

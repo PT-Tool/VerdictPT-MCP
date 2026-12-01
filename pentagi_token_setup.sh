@@ -13,7 +13,7 @@ ADMIN_PW=$(grep '^PENTAGI_ADMIN_PASSWORD=' ~/tools/verdict/.pentagi-admin.env | 
 JAR=/tmp/pentagi-cookies3.txt
 TOK_JSON=/tmp/pentagi-token.json
 rm -f "$JAR" "$TOK_JSON"
-CODE=$(curl -sk -c "$JAR" -o /dev/null -w "%{http_code}" -X POST https://127.0.0.1:8443/api/v1/auth/login -H 'Content-Type: application/json' -d '{"mail":"admin@pentagi.com","password":"'"$ADMIN_PW"'"}')
+CODE=$(curl -sk -c "$JAR" -o /dev/null -w "%{http_code}" -X POST https://127.0.0.1:8443/api/v1/auth/login -H 'Content-Type: application/json' -d '{"mail":"admin@example.com","password":"'"$ADMIN_PW"'"}')
 echo "LOGIN HTTP=$CODE"
 CODE2=$(curl -sk -b "$JAR" -o "$TOK_JSON" -w "%{http_code}" -X POST https://127.0.0.1:8443/api/v1/tokens/ -H 'Content-Type: application/json' -d '{"name":"pipeline","ttl":94608000}')
 echo "MINT HTTP=$CODE2"

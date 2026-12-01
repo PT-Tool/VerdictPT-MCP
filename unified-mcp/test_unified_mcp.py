@@ -2,12 +2,11 @@
 """Smoke-test the unified MCP server over stdio.
 
 Starts the server as a subprocess, lists its tools, calls ONLY the
-read-only tools (verdict_status, get_findings), then stops it.
+read-only tools (pipeline_status, get_findings), then stops it.
 No target scan, no approval, no tool execution.
 Usage: <hexstrike venv python> test_unified_mcp.py
 """
 import asyncio
-import os
 import json
 import sys
 from pathlib import Path
@@ -17,7 +16,7 @@ from mcp.client.stdio import stdio_client
 
 HERE = Path(__file__).resolve().parent
 SERVER = HERE / "server.py"
-PYTHON = os.path.expanduser("~/tools/hexstrike-ai/hexstrike_env/bin/python")
+PYTHON = sys.executable
 
 
 async def main():
@@ -29,7 +28,7 @@ async def main():
             tools = await session.list_tools()
             names = [t.name for t in tools.tools]
             print("TOOLS:", json.dumps(names, indent=2))
-            expected = {"verdict_status", "get_findings",
+            expected = {"pipeline_status", "get_findings",
                         "add_scope_target", "remove_scope_target",
                         "redamon_recon", "redamon_recon_status",
                         "deepeye_scan", "pentagi_sweep", "shannon_whitebox",
@@ -43,7 +42,7 @@ async def main():
             missing = expected - set(names)
             print("MISSING:", sorted(missing) if missing else "none")
             print("TOOL_COUNT:", len(names))
-            status = await session.call_tool("verdict_status", {})
+            status = await session.call_tool("pipeline_status", {})
             print("PIPELINE_STATUS:", json.dumps(status.content[0].text
                   if hasattr(status.content[0], "text")
                   else str(status.content[0]), indent=2)[:2000])

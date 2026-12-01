@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Implementation verification against the TEMP pipeline copy
-(/tmp/test-verdict-impl). The real ~/tools/verdict files are NEVER
-touched by this script. Scope is TEST-NET-1 (192.0.2.1) only.
+"""Implementation verification against a per-run TEMP pipeline copy
+(a fresh tempfile.mkdtemp dir, see _harness.py). The real ~/tools/pipeline
+files are NEVER touched by this script. Scope is TEST-NET-1 (192.0.2.1) only.
 Checks: tool list (20), verdict_status console-driven wording,
 out-of-scope refusal, stage-gate replay, evidence-gated
 mark_stage_done (refusal + positive path), deterministic_probe,
@@ -12,17 +12,25 @@ Usage: <hexstrike venv python> test_mcp_impl.py
 import asyncio
 import json
 import os
+import shutil
 import sys
 from pathlib import Path
 
 from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
 
-HERE = Path("/tmp/test-verdict-impl")
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from _harness import new_run_dir  # noqa: E402
+
+HERE = new_run_dir("verdict-mcp-impl-")
 SERVER = HERE / "unified-mcp" / "server.py"
-PYTHON = os.environ.get("MCP_TEST_PYTHON", os.path.expanduser("~/tools/hexstrike-ai/hexstrike_env/bin/python"))
+# The live modules this test file ships with (the test lives in the
+# live unified-mcp/tests/ dir). The temp copy is refreshed from
+# these at startup -- see _refresh_temp_copy below.
+_LIVE_MCP = Path(__file__).resolve().parent.parent
+PYTHON = os.environ.get("MCP_TEST_PYTHON", sys.executable)
 # server.py takes PIPELINE_DIR from the environment (default
-# ~/tools/verdict) -- point it at the TEMP copy, never the real dir.
+# ~/tools/pipeline) -- point it at the TEMP copy, never the real dir.
 SERVER_ENV = {"PIPELINE_DIR": str(HERE),
               "PATH": os.environ.get("PATH", "/usr/bin:/bin"),
               "HOME": os.environ.get("HOME", "")}
@@ -51,8 +59,26 @@ def as_json(res):
     return json.loads(text(res))
 
 
+def _refresh_temp_copy():
+    """Refresh the temp copy from the LIVE modules. The temp copy
+    goes stale whenever a phase lands (it once held the 22-tool
+    Phase 1 server while the live server had 53), and a stale copy
+    makes this test fail on the harness, not the code. This only
+    READS the live files and writes into /tmp -- the real pipeline
+    files are never touched."""
+    (HERE / "unified-mcp").mkdir(parents=True, exist_ok=True)
+    for _mod in ("server.py", "context_planning.py",
+                 "discovery_validation.py", "target_credentials.py", "degraded.py",
+                 "fixloop_reporting.py", "surface_catalog.py", "discovery_spec.py",
+                 "console_brain.py", "brain_stages.py"):
+        _src = _LIVE_MCP / _mod
+        if _src.exists():
+            shutil.copy(_src, HERE / "unified-mcp" / _mod)
+
+
 async def main():
     global PASS, FAIL
+    _refresh_temp_copy()
     # The temp dir mirrors the real box state: the RedAmon ready marker
     # exists on the real box, so it exists here too (existence only).
     (HERE / "redamon-ready.txt").touch(exist_ok=True)
@@ -65,6 +91,9 @@ async def main():
     # Self-seed scope + stage state (same story: the old setup step
     # provided them). Unconditional -- a re-run must start from the seed.
     (HERE / "scope.txt").write_text("192.0.2.1\n")
+    import time as _time
+    _started = _time.time() - 3600  # P6: run started an hour ago
+    os.utime(HERE / "scope.txt", (_started, _started))
     _seed = {"version": 1, "target": "192.0.2.1", "stages": {}}
     for _s in ["A", "B", "C", "D", "E", "F", "G", "R"]:
         _seed["stages"][_s] = {"status": "done" if _s in ("A", "B") else "pending",
@@ -77,7 +106,7 @@ async def main():
         async with ClientSession(read, write) as session:
             await session.initialize()
 
-            # 1. Tool list: 22, none missing.
+            # 1. Tool list: 64, none missing.
             tools = await session.list_tools()
             names = [t.name for t in tools.tools]
             expected = {"verdict_status", "get_findings", "add_scope_target",
@@ -88,27 +117,45 @@ async def main():
                         "redamon_fixpr", "triage_findings", "draft_fixpr",
                         "hexstrike_tool", "deterministic_probe",
                         "generate_report", "mark_stage_done", "mark_stage_na",
-                        "disk_status", "prune_build_cache"}
-            check("22 tools listed", len(names) == 22, f"got {len(names)}: {names}")
+                        "disk_status", "prune_build_cache",
+                        "auth_verify", "auth_status",
+                        "build_context_graph", "generate_threat_model",
+                        "classify_scope_domain", "get_scope_classification",
+                        "generate_plan", "update_plan_task",
+                        "add_guided_task", "start_run", "get_session_record",
+                        "verify_domain", "record_session_event",
+                        "audit_finding", "debate_finding", "prove_finding",
+                        "validate_finding", "get_evidence_package",
+                        "dedup_findings", "record_personalization",
+                        "build_attack_paths", "prioritize_findings",
+                        "mint_collaborator_token", "collaborator_callbacks",
+                        "pause_run", "resume_run", "wait_for_stage_terminal",
+                        "cleanup_run", "dry_run", "run_config",
+                        "velocity_status",
+                        "revalidate_finding", "retest_previous_findings",
+                        "diff_scan", "build_fix_package", "record_shield",
+                        "retire_shield", "list_shields", "close_finding",
+                        "usage_dashboard"}
+            check("67 tools listed (66 + gvm_solo)", len(names) == 67, f"got {len(names)}: {names}")
             check("no tools missing", expected - set(names) == set(),
                   f"missing {expected - set(names)}")
 
             # 2. verdict_status: console-driven wording, detection fields.
             st = as_json(await session.call_tool("verdict_status", {}))
             check("verdict_status ok", st.get("status") == "ok")
-            check("C is CONSOLE-DRIVEN", st["stages"]["C pentagi_sweep"].startswith("CONSOLE-DRIVEN"), st["stages"]["C pentagi_sweep"][:80])
-            check("D is CONSOLE-DRIVEN", st["stages"]["D shannon_whitebox"].startswith("CONSOLE-DRIVEN"))
+            check("C reports LIVE or DOWN", st["stages"]["C pentagi_sweep"].startswith(("LIVE", "DOWN")), st["stages"]["C pentagi_sweep"][:80])
+            check("D reports LIVE or DOWN", st["stages"]["D shannon_whitebox"].startswith(("LIVE", "DOWN")))
             # E is CONSOLE-DRIVEN when the Strix binary exists; "missing" in a
             # bare harness (no binary) -- the console-driven path does not need it.
-            check("E is CONSOLE-DRIVEN", st["stages"]["E strix_validate"].startswith("CONSOLE-DRIVEN")
-                  or st["stages"]["E strix_validate"] == "missing", st["stages"]["E strix_validate"][:80])
+            check("E reports LIVE or missing", st["stages"]["E strix_validate"].startswith(("LIVE", "DOWN", "missing")),
+                  st["stages"]["E strix_validate"][:80])
             check("F is CONSOLE-DRIVEN", st["stages"]["F redamon_triage"].startswith("CONSOLE-DRIVEN"))
             check("G is CONSOLE-DRIVEN", st["stages"]["G redamon_fixpr"].startswith("CONSOLE-DRIVEN"))
             check("deterministic_probe live", st["stages"]["deterministic_probe"].startswith("live"))
             check("triage_findings live", st["stages"]["triage_findings"].startswith("live"))
             check("draft_fixpr live", st["stages"]["draft_fixpr"].startswith("live"))
             check("detected_console recorded", "detected_console" in st, str(st.keys()))
-            check("no_per_tool_key statement present", "no_per_tool_key" in st)
+            check("auto_detected_consoles present", "auto_detected_consoles" in st)
 
             # 3. Out-of-scope proposal refused.
             prop = as_json(await session.call_tool(
@@ -153,7 +200,9 @@ async def main():
                 {"target": "192.0.2.1", "path": "/", "method": "GET",
                  "stage": "C", "timeout": 5, "approved": True}))
             check("deterministic_probe approved run returns honest result",
-                  prun.get("status") in ("ok", "failed") and prun.get("tool") == "deterministic_probe",
+                  (prun.get("status") in ("ok", "failed")
+                   or "auth guard" in str(prun.get("reason", "")))
+                  and prun.get("tool") == "deterministic_probe",
                   json.dumps(prun)[:200])
             check("deterministic_probe did not fake ok on TEST-NET-1",
                   not (prun.get("status") == "ok" and prun.get("status_code") == 200),
@@ -164,12 +213,27 @@ async def main():
             # See step 10b below.)
 
             # 9. Positive evidence path: seed a C sweep run, mark C done.
+            from datetime import datetime, timedelta, timezone
+            _ts = (datetime.now(timezone.utc)
+                   - timedelta(seconds=60)).strftime("%Y-%m-%dT%H:%M:%SZ")
             data = json.loads((HERE / "findings.json").read_text())
             data.setdefault("runs", []).append(
-                {"ts": "2026-11-27T23:05:00", "stage": "C", "tool": "hexstrike_tool",
+                {"ts": _ts, "stage": "C", "tool": "hexstrike_tool",
                  "target": "192.0.2.1", "command": "nuclei -u 192.0.2.1",
                  "status": "ok", "summary": "sweep ok", "output_path": ""})
             (HERE / "findings.json").write_text(json.dumps(data, indent=2))
+            # H5 residual (2026-11-29): a sweep record alone is
+            # no longer coverage -- the measured template count
+            # must be recorded too (manifest row with the full
+            # measured set, OPT_NUCLEI_TEMPLATES).
+            (HERE / "runs").mkdir(parents=True, exist_ok=True)
+            with open(HERE / "runs" / "manifest.jsonl", "a",
+                      encoding="utf-8") as _mf:
+                _mf.write(json.dumps(
+                    {"stage": "C", "tool": "nuclei",
+                     "target": "192.0.2.1", "status": "ok", "ts": _ts,
+                     "templates_run": 14065,
+                     "requests_planned": 1000, "requests_completed": 1000}) + "\n")
             mdc2 = as_json(await session.call_tool(
                 "mark_stage_done", {"stage": "C", "approved": True}))
             check("mark_stage_done C succeeds with sweep evidence",
@@ -210,7 +274,8 @@ async def main():
             check("validated import flips matching candidate",
                   good_imp.get("status") == "ok" and good_imp.get("matched") == ["Test candidate: missing security header"],
                   json.dumps(good_imp)[:300])
-            gf = as_json(await session.call_tool("get_findings", {}))
+            gf = as_json(await session.call_tool(
+                "get_findings", {"show_unverified": True}))
             n_test = [f for f in gf["findings"] if f.get("target") == "192.0.2.1"]
             check("no duplicate row after flip", len(n_test) == 2, f"got {len(n_test)}")
             flipped = [f for f in n_test if f.get("fingerprint") == "test-fp-0001"][0]
@@ -220,7 +285,16 @@ async def main():
                   and flipped.get("confidence") == "high",
                   json.dumps(flipped)[:300])
 
-            # E has evidence now (the flipped validated finding).
+            # E has evidence now (the flipped validated finding). E cannot be
+            # marked done while the other candidate has no disposition, so record
+            # one first (exercises record_reproduction through the live server).
+            rr = as_json(await session.call_tool(
+                "record_reproduction", {"target": "192.0.2.1", "fingerprint": "test-fp-0002",
+                                        "disposition": "observed",
+                                        "commands": json.dumps(["curl -sI http://192.0.2.1:80/"]),
+                                        "output": "port 80 open (fixture)", "approved": True}))
+            check("record_reproduction records the remaining candidate",
+                  rr.get("status") == "ok", json.dumps(rr)[:200])
             mde2 = as_json(await session.call_tool(
                 "mark_stage_done", {"stage": "E", "approved": True}))
             check("mark_stage_done E succeeds with validated finding",
@@ -231,7 +305,8 @@ async def main():
                 "triage_findings", {"target": "192.0.2.1", "approved": False}))
             check("triage_findings proposal shown",
                   tpr.get("status") == "proposal_only", json.dumps(tpr)[:200])
-            gf2 = as_json(await session.call_tool("get_findings", {}))
+            gf2 = as_json(await session.call_tool(
+                "get_findings", {"show_unverified": True}))
             # vuln_id is deterministic: pt-vuln-id-<6 digits> from
             # sha256(target|finding|parameter) -- same formula as
             # server._candidate_vuln_id.

@@ -1,6 +1,6 @@
 # Stage C — Generalist sweep: UNAVAILABLE (no model) — console-driven instead
 
-**Tool:** PentAGI · **Status: UNAVAILABLE_NO_MODEL (decided 2026-11-27)**
+**Tool:** PentAGI · **Status: UNAVAILABLE_NO_MODEL until runtime wiring (headless-Claude backend installed 2026-12-01; the 2026-11-27 no-model decision is amended for PentAGI)**
 
 PentAGI is LLM-native and cannot run without a model. Per the
 trainer's decision there is NO per-tool model / Ollama wiring: every
@@ -55,3 +55,20 @@ approval gate on EVERY tool call instead — that is the guardrail now.
   model endpoint and no setup.env. Strix / Shannon / PentAGI return
   `unavailable_no_model` -- the console validates candidates with
   deterministic tools and records proof via import_validated_findings.
+
+## Discovery subsystems in Stage C (CRAWLER_PIPELINE_TOOLS.md, 2026-11-30)
+- deterministic_probe parses each approved response it already read (no extra
+  request): /robots.txt (disallow, allow, sitemap lines), /sitemap.xml (<loc>
+  URLs; DOCTYPE/ENTITY refused), /.well-known/openid-configuration (endpoints),
+  and every HTML 200 page's forms (action resolved to the probed page, method,
+  fields, types, defaults).
+- Console-planned sweeps, each batch through the same approval gate:
+  * discovery_spec.WELL_KNOWN_PATHS and api_version_candidates(...): bulk
+    liveness probe (endpoints=[{url, method: GET}]).
+  * verb_matrix_plan(urls): bulk liveness with {url, method} per verb, then
+    verb_matrix_diff(status_by_method) to rank auth-boundary and write verbs.
+  * json_key_plan(keys): one probe per key with a benign value, compared with
+    diff_responses against the baseline. Keys come only from observed
+    parameter names and form fields; the planner never adds privileged keys.
+- Catalog: runs/surface-<target>.json keeps every record and lists
+  trap_clusters (calendars and ID ranges). Only the probe set is capped.

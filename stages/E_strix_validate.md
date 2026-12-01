@@ -1,6 +1,6 @@
 # Stage E — PoC validation: UNAVAILABLE (no model) — console validates instead
 
-**Tool:** Strix · **Status: UNAVAILABLE_NO_MODEL (decided 2026-11-27)**
+**Tool:** Strix · **Status: UNAVAILABLE_NO_MODEL until runtime wiring (headless-Claude backend installed 2026-12-01; the 2026-11-27 no-model decision is amended for Strix)**
 
 Strix is LLM-native and cannot run without a model. Per the
 trainer's decision there is NO per-tool model / Ollama wiring:

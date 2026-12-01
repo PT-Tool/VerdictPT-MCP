@@ -1,18 +1,27 @@
 #!/usr/bin/env python3
-"""Credential staleness test (F-11) against the TEMP pipeline copy
-(/tmp/test-verdict-impl). The real ~/tools/verdict files and the
-real stored credentials are NEVER touched. Scope is TEST-NET-1.
-Usage: <hexstrike venv python> test_staleness.py
+"""Credential staleness test (F-11).
+
+Runs entirely inside a fresh temp directory (tempfile.mkdtemp). PIPELINE_DIR
+is pointed at that directory BEFORE target_credentials is imported, so the
+module and the test always read/write the same files. The real pipeline
+dir, its scope.txt and its stored credentials are NEVER touched, and the
+temp dir is removed at the end. Scope is TEST-NET-1 (192.0.2.0/24).
+Usage: <hexstrike venv python> tests/test_staleness.py
 """
 import os
+import shutil
 import sys
+import tempfile
 import time
 from pathlib import Path
 
-sys.path.insert(0, "/tmp/test-verdict-impl/unified-mcp")
-import target_credentials as tc
+UNIFIED_MCP = Path(__file__).resolve().parent.parent
+HERE = Path(tempfile.mkdtemp(prefix="verdict-staleness-"))
+# Must be set before import: target_credentials reads PIPELINE_DIR at import.
+os.environ["PIPELINE_DIR"] = str(HERE)
+sys.path.insert(0, str(UNIFIED_MCP))
+import target_credentials as tc  # noqa: E402
 
-HERE = Path("/tmp/test-verdict-impl")
 PASS = 0
 FAIL = 0
 
@@ -27,7 +36,12 @@ def check(name, cond, extra=""):
         print(f"FAIL: {name} :: {extra}")
 
 
-def main():
+def run():
+    # Sanity: the module must be reading the temp dir, not a real pipeline.
+    check("module PIPELINE_DIR is the temp dir",
+          Path(tc.PIPELINE_DIR).resolve() == HERE.resolve(),
+          str(tc.PIPELINE_DIR))
+
     # Fresh scope file (mtime = now); creds file predating the scope.
     scope = HERE / "scope.txt"
     scope.write_text("192.0.2.1\n")
@@ -77,11 +91,13 @@ def main():
           st3["basic_auth"] is True and st3.get("basic_auth_source") == "per-target",
           str(st3))
 
-    # Cleanup: remove the temp cred files (they live only in /tmp).
-    for p in HERE.glob(".target-basic-auth*"):
-        p.unlink()
-    for p in HERE.glob(".target-app-accounts*"):
-        p.unlink()
+
+def main():
+    try:
+        run()
+    finally:
+        # Whole temp dir is ours; remove it entirely.
+        shutil.rmtree(HERE, ignore_errors=True)
     print(f"\nSTALENESS TEST: {PASS} passed, {FAIL} failed")
     sys.exit(1 if FAIL else 0)
 
