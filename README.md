@@ -350,6 +350,43 @@ VerdictPT-MCP/
 
 </details>
 
+## Why this exists — and what to expect if you try it
+
+Most red-team tooling either ties you to a specific LLM API (and its billing), or runs a fixed scan sequence with no reasoning layer at all. Verdict is built around a different idea: **the console you are already logged into becomes the pentester, and you stay the approver.** No separate AI key to provision. No vendor-decided attack phases. The human and the console figure out the target together, one approved step at a time, using whichever open-source scanners make sense for that surface.
+
+That means you can swap consoles mid-engagement, run it free on OpenCode Zen's no-key model, or plug in Claude Code on a paid account for deeper reasoning — the pipeline doesn't care. The exploit chains, the triage logic, and the PoC validation all come from the connected console's own intelligence, not from a hard-coded playbook.
+
+### Honest state of the project
+
+This was built and tested by one person on a home lab. There are real bugs, half-wired integrations, and gaps documented throughout the codebase. Some things that should be automated still return a `manual` instruction. The install is not a one-liner. If you clone and run `verify_setup.sh` you will likely see a few GAP warnings that reflect your machine's state.
+
+That said — it works. Here are the actual numbers from three lab runs, all on intentionally vulnerable apps (DVWA, crAPI, WebGoat) with no prior knowledge:
+
+| Lab | Candidates surfaced | Validated | Crits + Highs | API spend |
+|-----|-------------------|-----------|--------------|-----------|
+| DVWA | 10 | **8 (80%)** | 7 | $0 |
+| crAPI | 14 | **4 (29%)** | 2 | $0 |
+| WebGoat | 20 | **6 (30%)** | 4 | $0 |
+| **Total** | **44** | **18 (55%)** | **13** | **$0** |
+
+**What those numbers mean:**
+- **"Validated"** = a reproducible PoC was recorded with commands and output — not just a scanner alert. The pipeline only counts what it can prove.
+- **"Candidates surfaced"** includes everything the scanners flagged before validation. The 59% that didn't validate were false positives, inconclusive on the first attempt, or waiting for manual review.
+- **"$0 API spend"** is not a rounding — the console model is the brain and it runs on your existing login. The scanners are open source.
+- These were purpose-built vulnerable apps, not real targets. Performance on hardened production systems will be lower.
+
+The 80% validation rate on DVWA is the pipeline at its best — a classic PHP app with well-known vuln classes. The 29–30% on crAPI and WebGoat reflects harder targets (REST APIs, JWT flows, business-logic issues) where scanner coverage is thinner and PoC proof is harder to automate.
+
+### What makes it different
+
+```
+Most tools:   scanner → alert list → your problem
+This tool:    scanner → AI-chained candidates → human-approved PoC →
+              proven finding → draft fix → HTML report with evidence
+```
+
+The human gate is not UI friction. It is the design. Every scope change, every scan, every fix-PR requires a typed yes. That means you stay in control of what runs and against what — no tool calls home, no autonomous pivoting, no scope creep without your explicit approval.
+
 ## Safety & legal
 
 > [!CAUTION]
