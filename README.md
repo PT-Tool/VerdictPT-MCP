@@ -12,6 +12,7 @@
   <img src="https://img.shields.io/badge/node-18+-22D3EE?style=for-the-badge&labelColor=0B1830&logo=nodedotjs&logoColor=white" alt="Node 18+">
   <a href="#build-on-verdict"><img src="https://img.shields.io/badge/PRs-welcome-FBBF24?style=for-the-badge&labelColor=0B1830" alt="PRs welcome"></a>
   <a href="https://github.com/PT-Tool/VerdictPT-MCP/stargazers"><img src="https://img.shields.io/github/stars/PT-Tool/VerdictPT-MCP?style=for-the-badge&labelColor=0B1830&color=22D3EE" alt="GitHub stars"></a>
+  <a href="https://buymeacoffee.com/potato20"><img src="https://img.shields.io/badge/buy_me_a_coffee-support-FFDD00?style=for-the-badge&labelColor=0B1830&logo=buymeacoffee&logoColor=FFDD00" alt="Buy me a coffee"></a>
 </p>
 
 <h3 align="center">Human-gated AI pentesting over MCP.</h3>
@@ -401,4 +402,6 @@ Found a security issue in Verdict itself? Report it privately through [**Securit
 <p align="center">
   <br>
   <b>If Verdict saves you time on an engagement, a ⭐ helps other testers find it.</b>
+  <br>
+  <sub>Want to fuel more of it? <a href="https://buymeacoffee.com/potato20"><b>Buy me a coffee ☕</b></a></sub>
 </p>
