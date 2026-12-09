@@ -15,6 +15,21 @@ Recorded second bug: the previous run command passed `-r <run-name>`,
 but in Strix 1.7.1 `-r` is `--resume`, not a run-name flag — fresh
 runs with `-r` fail at argparse before any model check.
 
+## Amendment (2026-12-02): ARTEX as an additional stage-E engine
+
+ARTEX is an additional stage-E engine alongside Strix and the console-driven
+alternative below — not a replacement for either. The MCP tool
+`artex_retest_finding` re-checks a console-flagged finding with
+ARTEX's own retest agent (proposal first, human approval, then the
+stage gate); `artex_deepen_finding` investigates one finding further
+with follow-up intents. A retest verdict (reproduced / fixed /
+inconclusive) is recorded as a revalidation attempt and NEVER flips a
+finding to validated by itself — the only paths to validated stay
+`validate_finding` and `import_validated_findings`. The sidecar is
+Verdict's keyless-local build (see the stage-C amendment), and its
+model is the console's own model via the local console-model endpoint
+— no API key, no Ollama.
+
 ## Inputs
 - Target: URL / domain / API spec authorized by the trainer (the human using this console)
 - Candidate list: Stage B + C findings to validate (text)

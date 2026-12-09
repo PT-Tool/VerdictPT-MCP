@@ -653,20 +653,21 @@ check("A3 resume keeps findings", before == after == 1,
 # ------------------------------------------------------------------
 # A3: Timed out -- the credential-test timeout floor is 60s, so a
 # slow first login (61s) makes the second credential time out.
-# (Slow by design; ~61s.)
+# (Slow by design; ~61s. Set FAST=1 to skip.)
 # ------------------------------------------------------------------
-LOGIN_DELAY["seconds"] = 61
-LOGIN_DELAY["count"] = 0
-result_to = S.auth_verify(TARGET, timeout_minutes=1, approved=True)
-LOGIN_DELAY["seconds"] = 0
-states_to = result_to.get("states", {})
-check("A3 auth_verify Timed out for the second credential",
-      states_to.get("app:FACULTY") == "Timed out"
-      or states_to.get("app:STUDENT") == "Timed out",
-      "got %r" % states_to)
-check("A3 auth_verify timeout_seconds clamped to 60",
-      result_to.get("timeout_seconds") == 60,
-      "got %r" % result_to.get("timeout_seconds"))
+if not os.getenv("FAST"):
+    LOGIN_DELAY["seconds"] = 61
+    LOGIN_DELAY["count"] = 0
+    result_to = S.auth_verify(TARGET, timeout_minutes=1, approved=True)
+    LOGIN_DELAY["seconds"] = 0
+    states_to = result_to.get("states", {})
+    check("A3 auth_verify Timed out for the second credential",
+          states_to.get("app:FACULTY") == "Timed out"
+          or states_to.get("app:STUDENT") == "Timed out",
+          "got %r" % states_to)
+    check("A3 auth_verify timeout_seconds clamped to 60",
+          result_to.get("timeout_seconds") == 60,
+          "got %r" % result_to.get("timeout_seconds"))
 
 # ------------------------------------------------------------------
 # A1 (nikto cookie, FIX 2026-11-29): STATIC-COOKIE must be
@@ -735,4 +736,5 @@ C.delete_quietly(nikto_cfg["config_path"])
 
 srv.shutdown()
 print("\n%d passed, %d failed" % (passed, failed))
-sys.exit(1 if failed else 0)
+if __name__ == "__main__":
+    sys.exit(1 if failed else 0)

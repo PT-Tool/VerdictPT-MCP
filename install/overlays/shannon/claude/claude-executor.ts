@@ -118,6 +118,12 @@ export type ClaudeCredentialSource = 'claude-auth' | 'none';
 export function resolveClaudeAuth(): { source: ClaudeCredentialSource; binary: string | null } {
   const binary = findClaude();
   if (!binary) return { source: 'none', binary: null };
+  const consoleBackend = (process.env.CONSOLE_BACKEND ?? '').trim().toLowerCase();
+  if (consoleBackend && !consoleBackend.startsWith('claude')) {
+    // The console shim is first on PATH as `claude` and runs the operator's own
+    // console login; no Claude credential file is involved.
+    return { source: 'claude-auth', binary };
+  }
   const creds = path.join(os.homedir(), '.claude', '.credentials.json');
   if (existsSync(creds)) return { source: 'claude-auth', binary };
   return { source: 'none', binary };

@@ -121,8 +121,8 @@ check("lifecycle: existing APPROVED readers are unaffected (no APPROVED added)",
 import inspect  # noqa: E402
 check("lifecycle: wrapper keeps the tool signature",
       list(inspect.signature(S.deterministic_probe).parameters)[:3] == ["target", "path", "method"])
-check("lifecycle: 67 MCP tools still registered (66 + gvm_solo)",
-      len(__import__("asyncio").run(S.mcp.list_tools())) == 67)
+check("lifecycle: 91 MCP tools still registered (current contract)",
+      len(__import__("asyncio").run(S.mcp.list_tools())) == 91)
 
 # ---------------------------------------------------------------- 3a. liveness
 set_stages(done=["A", "B"], na=["D"])
@@ -297,4 +297,5 @@ SRV.shutdown()
 print()
 print(f"lightweight checks: {PASS} passed, {FAIL} failed")
 shutil.rmtree(TMP, ignore_errors=True)
-sys.exit(1 if FAIL else 0)
+if __name__ == "__main__":
+    sys.exit(1 if FAIL else 0)

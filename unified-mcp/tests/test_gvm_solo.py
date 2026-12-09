@@ -30,6 +30,7 @@ def check(name, cond, detail=""):
 
 
 tmp = Path(tempfile.mkdtemp(prefix="gvm-solo-test-"))
+S.PIPELINE_DIR = tmp          # keep run-session reads out of the live repo
 S.GVM_CHOICE_FILE = tmp / "gvm-choice.json"
 S.GVM_LOG_DIR = tmp / "gvm-solo"
 
@@ -160,4 +161,5 @@ check("start_run attaches gvm_question to its proposal",
 
 print()
 print("GVM SOLO TEST: %d passed, %d failed" % (len(PASSES), len(FAILS)))
-sys.exit(1 if FAILS else 0)
+if __name__ == "__main__":
+    sys.exit(1 if FAILS else 0)

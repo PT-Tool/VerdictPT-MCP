@@ -54,9 +54,9 @@ Two reasons, both verified:
 | Deep Eye | YES — deterministic CLI | `payload_generation.use_ai: false` in `config.yaml`; AI provider disabled entirely (`ai_provider: none`, all provider blocks off). There are SEVEN `ai_manager.generate` call sites, all inert with `use_ai: false` — ai_payload_generator.py:423, ai_planner/planner.py:67, ai_triage/triage.py:69, ai_triage/bounty_writer.py:57, evidence_summary/summarizer.py:42, mobile_ai_chain/planner.py:40, frida_mobile/tester.py:242. The CONSOLE does those jobs itself (plan / probe / triage / enrich, see the runners' CONSOLE_DRIVEN block) via `deterministic_probe` + `hexstrike_tool` + `import_validated_findings`. Stage B ran 2026-11-27 and produced 26 unvalidated candidates. |
 | RedAmon (recon/Nuclei/GVM) | YES — deterministic | Recon / Nuclei / GVM need no LLM. The agent/CypherFix LLM features are not wired; F/G are console-driven now (`triage_findings`, `draft_fixpr`) and the RedAmon-native paths return `manual`. |
 | HexStrike | YES — raw tool server | No LLM of its own; the calling console is its brain. Server on :8888. (angr binary analysis is BROKEN — TypeError 'CLexer' object is not callable; the server/MCP path is fine.) |
-| Strix | NO — `unavailable_no_model` | Strix 1.7.1 with `STRIX_LLM`/`LLM_API_KEY`/`LLM_API_BASE` stripped exits 1: "MISSING REQUIRED ENVIRONMENT VARIABLES — STRIX_LLM is not set" (probe 2026-11-27, no scan ran). Sandbox image `ghcr.io/usestrix/strix-sandbox:1.4.1` IS present, so the model — not the image — is the blocker. Older second bug, recorded: the previous run command passed `-r <run-name>`, but in Strix 1.7.1 `-r` is `--resume`, not a run-name flag. |
-| Shannon | NO — `unavailable_no_model` | `npx @keygraph/shannon start` with no `--models-config` and no `SHANNON_AI_*` env exits 1: "No credentials configured. Run `npx @keygraph/shannon setup` to get started." (probe 2026-11-27, no scan ran). |
-| PentAGI | NO — `unavailable_no_model` | PentAGI is LLM-native; `createFlow` requires a configured `modelProvider`, and every provider in `~/tools/pentagi/.env` is empty (Ollama wiring removed). Backend starts but no flow can be created. |
+| Strix | YES — wired 2026-12-01 | `STRIX_LLM=claude-code/` + the console shim first on PATH (`_console_child_env()`); Strix spawns `claude`, the shim runs the connected console (Claude Code / Command Code / OpenCode) on that console's own login. Binary at `~/.strix/bin/strix` (1.7.1); sandbox image `ghcr.io/usestrix/strix-sandbox:1.4.1` present. Requires `approved=true` + stage E gate. |
+| Shannon | YES — wired 2026-12-01 | Shannon Temporal worker (`~/tools/shannon/apps/worker/dist/temporal/worker.js`) runs under Node 22 (`~/.local/node22/bin/node`); Temporal service `shannon-temporal` up and healthy on 127.0.0.1:7233; the worker gets the console shim first on PATH (`CONSOLE_BACKEND`). Requires `source_dir` + `approved=true` + stage D gate. |
+| PentAGI | YES — wired 2026-12-01 | `createFlow(modelProvider="claude-code")` via GraphQL API on 127.0.0.1:8443 (self-signed cert, skipped); the provider spawns `/opt/pentagi/bin/claude` (the shim), and the MCP recreates the container with the connected console's backend + credential mount (`install/render-console-compose.sh`). Token from `.pentagi-token.env` (0600). Requires `approved=true` + stage C gate. |
 
 ## Console-driven alternatives (what replaces C / D / E)
 
@@ -101,9 +101,9 @@ not false-positive (human-only FP marking).
 | Tool | Model wiring | Key in config |
 |---|---|---|
 | Deep Eye | NONE — deterministic CLI, `use_ai: false`, no AI provider enabled | NONE |
-| Strix | NONE — cannot run without a model; returns `unavailable_no_model` | NONE |
-| Shannon | NONE — cannot run without model credentials; returns `unavailable_no_model` | NONE |
-| PentAGI | NONE — cannot run without a provider; returns `unavailable_no_model` | NONE |
+| Strix | console shim (`console-cli.mjs`) first on PATH as `claude`; `STRIX_LLM=claude-code/` | `_console_child_env()` sets PATH + `CONSOLE_BACKEND`; the shim runs the connected console on its own login |
+| Shannon | console shim first on PATH; `TEMPORAL_ADDRESS=127.0.0.1:7233` | `_console_child_env()` sets PATH + `CONSOLE_BACKEND`; the worker spawns the shim |
+| PentAGI | `modelProvider=claude-code`; `CLAUDE_CODE_BINARY=/opt/pentagi/bin/claude` (the shim) | Bearer token from `.pentagi-token.env`; `render-console-compose.sh` sets `CONSOLE_BACKEND` and mounts that console's login only |
 | RedAmon | NONE — deterministic recon/Nuclei/GVM; agent LLM features not wired | NONE |
 | HexStrike | NONE — no LLM of its own; brain is the calling console | NONE |
 
@@ -164,7 +164,7 @@ install/setup time, never lazily when a target arrives.
     (pentagi_token_setup.sh), stored in `.pentagi-token.env` (0600).
     Stage C still returns `unavailable_no_model` (no model), but the
     token is kept for console-driven API use via `pentagi_json.py`.
-  * PentAGI default admin password: <redacted; set at install, changed 2026-11-27> 2026-11-27 -- changed via the
+  * PentAGI default admin password: DONE 2026-11-27 -- changed via the
     API (pentagi_admin_setup.sh), new password stored in
     `.pentagi-admin.env` (0600). Default `admin` no longer works.
   * RedAmon admin account: DONE 2026-11-27 -- created at setup

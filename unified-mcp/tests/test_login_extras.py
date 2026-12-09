@@ -187,4 +187,5 @@ check("auto: an unclear outcome is never a success",
       res.get("ok") is False and res.get("reason") == "login-outcome-unclear", res)
 
 print("TOTAL: %d passed, %d failed" % (passed, failed))
-sys.exit(0 if failed == 0 else 1)
+if __name__ == "__main__":
+    sys.exit(0 if failed == 0 else 1)

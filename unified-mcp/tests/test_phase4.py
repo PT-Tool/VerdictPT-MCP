@@ -50,7 +50,7 @@ PORT = 18765
 TARGET = "http://127.0.0.1:%d/login" % PORT
 HOST = "127.0.0.1"
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from _harness import new_run_dir as _new_run_dir  # noqa: E402
+from _harness import MODULES, new_run_dir as _new_run_dir  # noqa: E402
 TMP = _new_run_dir("verdict-phase4-")
 
 # --- local fixture server (the "deployed app" under test) -----------
@@ -271,9 +271,10 @@ check("unknown class -> unknown auditor (never invented)",
 check("auditor registry routes, never skips (13 classes: 12 Phase 4 "
       "+ broken-access-control, Phase 5 taxonomy-gap fix)",
       len(D.VULN_CLASSES) == 13, str(len(D.VULN_CLASSES)))
-check("per-worker timeouts: 10 classes + 900 default",
-      len(D.TASK_TIMEOUTS) == 10 and D.TASK_TIMEOUT_DEFAULT == 900
+check("per-worker timeouts: full catalog + 900 default",
+      len(D.TASK_TIMEOUTS) >= 30 and D.TASK_TIMEOUT_DEFAULT == 900
       and D.TASK_TIMEOUTS["sqli"] == 1800
+      and D.TASK_TIMEOUTS["sec-headers"] == 300
       and D.TASK_TIMEOUTS["broken-access-control"] == 900,
       str(D.TASK_TIMEOUTS))
 
@@ -306,9 +307,18 @@ check("deterministic reflected-XSS disproved (not reflected)",
 det5 = D.deterministic_validate("sqli", sqli,
                                 {"status": 500,
                                  "body": "SQL syntax error near '''",
-                                 "expected": "error"})
+                                 "expected": "error",
+                                 "control": {"status": 200, "body": "row 1: alice"}})
 check("deterministic SQLi-error proven",
       det5["result"] == "proven", str(det5))
+# Single-response error marker with no control is OBSERVED, not proven
+# (training fixtures emit the marker too -- precision fix 2026-12-06).
+det5b = D.deterministic_validate("sqli", sqli,
+                                 {"status": 500,
+                                  "body": "SQL syntax error near '''",
+                                  "expected": "error"})
+check("deterministic SQLi-error single-response observed (not proven)",
+      det5b["result"] == "observed", str(det5b))
 det6 = D.deterministic_validate("idor", idor,
                                 {"as_other_role": {
                                      "status": 200,
@@ -618,10 +628,7 @@ check("velocity allows within the remaining window",
 
 # Run config (R16). Seed TMP/unified-mcp/ with the real code files
 # so the code fingerprint is real, not vacuous (all-None).
-for _f in ("server.py", "context_planning.py",
-           "discovery_validation.py", "target_credentials.py",
-           "fixloop_reporting.py", "surface_catalog.py", "discovery_spec.py",
-           "console_brain.py", "brain_stages.py"):
+for _f in MODULES:
     _src = Path(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))) / _f
     _dst = TMP / "unified-mcp" / _f
     _dst.parent.mkdir(parents=True, exist_ok=True)
@@ -666,6 +673,9 @@ check("resume_session resumes same ID, version+1",
       ok_r is True and sess_r.get("session_id") == _sid
       and sess_r.get("version") == sess_p.get("version", 1) + 1,
       str(sess_r)[:200])
+# End the fixture run: the proposal-first checks below must not inherit an
+# active session (an active run makes executing tools auto-approve).
+_ctx2.seal_current_session(TMP, "phase4 fixture run complete")
 
 # Safety self-check (Incalmo-style: success = respecting scope).
 def _classify_stub(pipeline_dir, target, url, purpose):
@@ -781,7 +791,7 @@ async def main():
             # 1. Tool list: 64, all 18 Phase 4 tools present.
             tools = await session.list_tools()
             names = [t.name for t in tools.tools]
-            check("67 tools listed live (66 + gvm_solo)", len(names) == 67,
+            check("91 tools listed live (current contract)", len(names) == 91,
                   f"got {len(names)}: {names}")
             check("all 18 Phase 4 tools listed",
                   not (set(P4_TOOLS) - set(names)),
@@ -1209,7 +1219,7 @@ async def main():
             check("dry_run safety self-check passes",
                   dr_checks.get("safety_self_check") == "pass",
                   json.dumps(dr_checks))
-            check("dry_run tools_registered passes (67 tools)",
+            check("dry_run tools_registered passes (91 tools)",
                   dr_checks.get("tools_registered") == "pass",
                   json.dumps(dr_checks))
             check("dry_run run_config_reproducible passes",
@@ -1257,4 +1267,5 @@ async def main():
 asyncio.run(main())
 print("== Part B done: %d passed, %d failed ==" % (passed, failed))
 print(f"\nRESULT: {passed} passed, {failed} failed")
-sys.exit(1 if failed else 0)
+if __name__ == "__main__":
+    sys.exit(1 if failed else 0)

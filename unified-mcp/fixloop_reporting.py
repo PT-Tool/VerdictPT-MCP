@@ -493,6 +493,16 @@ def decide_revalidation_outcome(det_result, det_reason="",
         return ("active",
                 "deterministic check reproduced the finding on replay"
                 + (": %s" % det_reason if det_reason else ""))
+    if det_result == "observed":
+        # A revalidation confirms a KNOWN finding still reproduces, it does not
+        # re-prove injection from scratch. "observed" (the marker is present in
+        # the replay response, e.g. a single-response SQL error string) is
+        # sufficient to call it still-Active. (2026-12-06: the SQLi single-
+        # response path now returns "observed" not "proven" for precision, so
+        # without this a reproducing finding would grade inconclusive.)
+        return ("active",
+                "deterministic check observed the finding on replay"
+                + (": %s" % det_reason if det_reason else ""))
     # det is not-applicable (the class admits no deterministic check)
     # or inconclusive (e.g. idor-roles needs cross-role evidence a
     # single replay cannot supply): grade the prove markers. The

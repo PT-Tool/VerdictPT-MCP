@@ -106,7 +106,13 @@ func TestChildEnv(t *testing.T) {
 	t.Setenv("HOME", "/root")
 	t.Setenv("TERM", "xterm")
 	t.Setenv("HTTP_PROXY", "http://proxy:8080")
-	t.Setenv("CLAUDE_CODE_OAUTH_TOKEN", "sk-ant-oat-TEST-PLACEHOLDER")
+	t.Setenv("CONSOLE_BACKEND", "opencode")
+	t.Setenv("CONSOLE_ALLOW_SHELL", "1")
+	t.Setenv("CONSOLE_MODEL", "deepseek/deepseek-v4-flash")
+	t.Setenv("CONSOLE_IN_CONTAINER", "1")
+	t.Setenv("CONSOLE_SANDBOX_IMAGE", "pentagi-claude:local")
+	t.Setenv("CLAUDE_CONFIG_DIR", "/opt/pentagi/claude-config")
+	t.Setenv("CLAUDE_CODE_OAUTH_TOKEN", "sk-ant-oat-fake")
 	t.Setenv("BACKEND_SERVICE_TOKEN", "svc-fake")
 	t.Setenv("SOME_BACKEND_SECRET", "hunter2")
 
@@ -119,12 +125,16 @@ func TestChildEnv(t *testing.T) {
 		}
 		return false
 	}
-	for _, want := range []string{"PATH=/usr/bin:/bin", "HOME=/root", "TERM=xterm", "HTTP_PROXY=http://proxy:8080"} {
+	for _, want := range []string{
+		"PATH=/usr/bin:/bin", "HOME=/root", "TERM=xterm", "HTTP_PROXY=http://proxy:8080",
+		"CONSOLE_BACKEND=opencode", "CONSOLE_ALLOW_SHELL=1", "CONSOLE_MODEL=deepseek/deepseek-v4-flash",
+		"CONSOLE_IN_CONTAINER=1", "CLAUDE_CONFIG_DIR=/opt/pentagi/claude-config",
+	} {
 		if !has(want) {
 			t.Fatalf("child env missing %q: %v", want, env)
 		}
 	}
-	for _, forbidden := range []string{"CLAUDE_CODE_OAUTH_TOKEN=", "BACKEND_SERVICE_TOKEN=", "SOME_BACKEND_SECRET="} {
+	for _, forbidden := range []string{"CLAUDE_CODE_OAUTH_TOKEN=", "BACKEND_SERVICE_TOKEN=", "SOME_BACKEND_SECRET=", "CONSOLE_SANDBOX_IMAGE="} {
 		if has(forbidden) {
 			t.Fatalf("child env leaks %q: %v", forbidden, env)
 		}
@@ -133,7 +143,7 @@ func TestChildEnv(t *testing.T) {
 
 func TestNewRefusesSetupToken(t *testing.T) {
 	binary, _, _ := fakeClaudeBinary(t, "ok")
-	t.Setenv("CLAUDE_CODE_OAUTH_TOKEN", "sk-ant-oat-TEST-PLACEHOLDER")
+	t.Setenv("CLAUDE_CODE_OAUTH_TOKEN", "sk-ant-oat-fake-second-session")
 	pc, err := DefaultProviderConfig()
 	if err != nil {
 		t.Fatal(err)

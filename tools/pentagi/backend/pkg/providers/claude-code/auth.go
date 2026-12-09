@@ -177,12 +177,20 @@ func resolveAuth() (*authConfig, error) {
 // environment. The child used to inherit the whole backend environment,
 // which is how a backend exporting any credential would leak it to the
 // child. Only these keys pass through; everything else, including every
-// credential variable, is dropped.
+// credential variable, is dropped. The CONSOLE_* entries and CLAUDE_CONFIG_DIR
+// are the shim's selectors, model, limits and binary or config paths. None
+// carries a credential, and without them the shim runs on its defaults instead
+// of the operator's render. CONSOLE_SANDBOX_IMAGE is deliberately absent: the
+// container must never start a sandbox of its own.
 var childEnvKeys = []string{
 	"PATH", "HOME", "TERM", "LANG", "LC_ALL", "LC_CTYPE",
 	"USER", "LOGNAME",
 	"HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY",
 	"http_proxy", "https_proxy", "no_proxy",
+	"CONSOLE_BACKEND", "CONSOLE_ALLOW_SHELL", "CONSOLE_MODEL", "CONSOLE_IN_CONTAINER",
+	"CONSOLE_MAX_TURNS", "CONSOLE_TIMEOUT_MS",
+	"CONSOLE_CLAUDE_BIN", "CONSOLE_CMD_BIN", "CONSOLE_OPENCODE_BIN", "CONSOLE_OPENCODE_AGENT",
+	"CLAUDE_CONFIG_DIR",
 }
 
 // childEnv builds the `claude` child's environment from the backend's:

@@ -296,4 +296,5 @@ SRV.shutdown()
 print()
 print(f"discovery-spec checks: {PASS} passed, {FAIL} failed")
 shutil.rmtree(TMP, ignore_errors=True)
-sys.exit(1 if FAIL else 0)
+if __name__ == "__main__":
+    sys.exit(1 if FAIL else 0)

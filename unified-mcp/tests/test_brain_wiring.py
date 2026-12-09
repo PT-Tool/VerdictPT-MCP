@@ -364,4 +364,5 @@ check("E2E: the saved action is marked executed",
 
 print("")
 print("brain wiring checks: %d failed" % len(FAILS))
-sys.exit(1 if FAILS else 0)
+if __name__ == "__main__":
+    sys.exit(1 if FAILS else 0)

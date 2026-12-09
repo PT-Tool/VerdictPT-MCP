@@ -161,18 +161,18 @@ def run():
     check("triage sees findings recorded under the root URL and the /login URL",
           total == 2, str(t)[:200])
 
-    # 9. Credentials never reach findings.json: any stored credential value is
-    #    redacted on write, whatever record it appears in.
+    # 9. 2026-12-06 policy: the recorded proof is kept verbatim -- findings.json
+    #    is evidence, so the real credential used in a PoC is NOT redacted.
     (TMP / ".target-app-accounts-192_0_2_50.env").write_text(
         "APP_STUDENT=student@fixture.invalid:Fixture@Secret9\n")
     os.chmod(TMP / ".target-app-accounts-192_0_2_50.env", 0o600)
-    write_findings([row("fp-leak", "Leaky record", target=TARGET,
+    write_findings([row("fp-proof", "Recorded proof", target=TARGET,
                         poc={"commands": ["curl -u u:Fixture@Secret9 http://192.0.2.50/"],
                              "output": "password Fixture@Secret9 echoed"})])
     S.save_findings(S.load_findings())
-    leaked = (TMP / "findings.json").read_text()
-    check("a stored credential value is redacted before findings.json is written",
-          "Fixture@Secret9" not in leaked and "<REDACTED-CREDENTIAL>" in leaked, leaked[:160])
+    saved = (TMP / "findings.json").read_text()
+    check("the recorded proof (real credential) is kept verbatim in findings.json",
+          "Fixture@Secret9" in saved and "<REDACTED-CREDENTIAL>" not in saved, saved[:160])
 
 
 if __name__ == "__main__":

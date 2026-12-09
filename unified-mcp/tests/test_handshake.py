@@ -15,7 +15,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from _harness import new_run_dir  # noqa: E402
+from _harness import MODULES, new_run_dir  # noqa: E402
 
 HERE = new_run_dir("verdict-handshake-")
 SERVER = HERE / "unified-mcp" / "server.py"
@@ -28,7 +28,7 @@ PYTHON = os.environ.get("MCP_TEST_PYTHON", sys.executable)
 # adds tools -- and never hardcode a stale count (Phase 4: this file
 # still said 22 while the live server had 53, and the temp copy was
 # stale, so the check was vacuous).
-EXPECTED_TOOLS = 67  # 66 + gvm_solo (2026-12-01)
+EXPECTED_TOOLS = 91  # current MCP tool contract (verified against server.py)
 
 PASS = 0
 FAIL = 0
@@ -48,7 +48,7 @@ def handshake(client_info):
     """One fresh server process; present clientInfo (or None to omit
     it); return (detected_console, consoles_seen, tool_count, log_line)."""
     env = {"PATH": "/usr/bin:/bin", "HOME": os.environ.get("HOME", ""),
-           "PIPELINE_DIR": str(HERE)}
+           "PIPELINE_DIR": str(HERE), "PYTHONUNBUFFERED": "1"}
     proc = subprocess.Popen(
         [PYTHON, str(SERVER)], stdin=subprocess.PIPE,
         stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
@@ -104,10 +104,7 @@ def _refresh_temp_copy():
     This only READS the live files and writes into /tmp -- the real
     pipeline files are never touched."""
     (HERE / "unified-mcp").mkdir(parents=True, exist_ok=True)
-    for _mod in ("server.py", "context_planning.py",
-                 "discovery_validation.py", "target_credentials.py", "degraded.py",
-                 "fixloop_reporting.py", "surface_catalog.py", "discovery_spec.py",
-                 "console_brain.py", "brain_stages.py"):
+    for _mod in MODULES:
         _src = _LIVE_MCP / _mod
         if not _src.exists():
             continue

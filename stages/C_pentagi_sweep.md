@@ -9,6 +9,25 @@ requires a configured `modelProvider`. The MCP tool `pentagi_sweep`
 returns `unavailable_no_model` — it does NOT start the stack and
 does NOT create a flow. Never fake an "ok" for this stage.
 
+## Amendment (2026-12-02): ARTEX as an additional stage-C engine
+
+ARTEX is an additional generalist sweep engine for this stage, alongside PentAGI
+and the console-driven alternative below — not a replacement for
+either. Verdict drives the ARTEX sidecar over REST on loopback only;
+the sidecar is Verdict's keyless-local build (BaaRai/ARTEX at the
+pinned commit, plus Verdict's patch set in tools/artex-fork/ — the
+API-key field is removed entirely, so no profile can ever be blocked
+for lack of a key). The MCP tool `artex_sweep` runs one ARTEX task for the target
+(proposal first, human approval, then the stage gate); the sidecar's
+target gate is on and scope comes from scope.txt. Its findings enter
+findings.json as UNVALIDATED candidates (import with
+`artex_import_findings`) and are validated in stage E like any other
+candidate. The sidecar's model is the console's own model, served by
+the local console-model endpoint (console-model-endpoint.mjs on
+127.0.0.1:8790) — no API key, no Ollama, no separate model config;
+the endpoint auto-detects whichever console is active (Claude Code,
+Command Code, OpenCode).
+
 ## Inputs
 - Target: ONE target authorized by the trainer (the human using this console) (single target only)
 - Scope note: exact scope, in writing

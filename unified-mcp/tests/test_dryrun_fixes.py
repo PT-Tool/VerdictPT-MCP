@@ -837,7 +837,7 @@ async def mcp_probe():
             await session.initialize()
             tools = await session.list_tools()
             names = [t.name for t in tools.tools]
-            check("mcp-67-tools-listed-live (66 + gvm_solo)", len(names) == 67,
+            check("mcp-91-tools-listed-live (current contract)", len(names) == 91,
                   "got %d" % len(names))
 
             # ---- H5: mark_stage_done refuses a bare 0/0 A record ----
@@ -1009,8 +1009,9 @@ async def mcp_probe():
                 "hexstrike_tool",
                 {"tool": "nuclei", "target": TARGET, "approved": False}))
             prop = str(r.get("command", "")) + str(r)
+            _root = S._nuclei_scan_target(TARGET)
             check("BUG-1-nuclei-proposal-passes-target-with--u",
-                  ("-u %s" % TARGET) in prop
+                  (("-u %s" % _root) in prop or ("-u %s" % TARGET) in prop)
                   and "nuclei" in prop.lower(),
                   prop[:300])
 

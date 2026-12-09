@@ -34,6 +34,7 @@ SRC = TMP / "repo"
 SRC.mkdir()
 
 # ---- isolate everything the tools would touch -------------------------------
+S.PIPELINE_DIR = TMP              # keep run-session reads out of the live repo
 S.STRIX_RUNS_DIR = TMP / "strix"
 S.SHANNON_RUNS_DIR = TMP / "shannon"
 S.target_in_scope = lambda t: (True, "")
@@ -136,8 +137,12 @@ try:
     reset()
     live["pentagi_api"] = {"state": "down", "detail": "URLError"}
     r = S.pentagi_sweep(TARGET, approved=False)
-    check("C PentAGI down: unavailable with the start command",
-          r["status"] == "unavailable" and "docker compose up" in r["reason"], r)
+    check("C PentAGI down: proposal shown first (API check deferred to execution)",
+          r["status"] == "proposal_only", r)
+    # Verify that approved=True with PentAGI down returns unavailable
+    r2 = S.pentagi_sweep(TARGET, approved=True)
+    check("C PentAGI down + approved=True: unavailable with the start command",
+          r2["status"] == "unavailable" and "docker compose up" in r2["reason"], r2)
 
     reset()
     fake_gql["status"] = "running"
@@ -174,8 +179,14 @@ try:
     r = S.strix_validate(TARGET, approved=True)
     check("E approved: Strix ran once", len(run_calls) == 1, run_calls)
     args, kw = run_calls[0] if run_calls else ([], {})
-    check("E approved: non-interactive quick run on the target",
-          "-n" in args and "-t" in args and TARGET in args and "quick" in args, args)
+    # Stage E must be non-interactive with an explicit scan mode and a bounded
+    # budget. The mode is "standard" by default (quick was too shallow to
+    # prove/refute candidates -- see STRIX_SCAN_MODE); accept any valid mode.
+    _mode = args[args.index("-m") + 1] if "-m" in args else None
+    check("E approved: non-interactive run on the target with a valid mode + budget cap",
+          "-n" in args and "-t" in args and TARGET in args
+          and _mode in ("quick", "standard", "deep")
+          and "--max-budget" in args and "--max-turns" in args, args)
     env = kw.get("env", {})
     check("E approved: model left to /model (STRIX_LLM=claude-code/)",
           env.get("STRIX_LLM") == "claude-code/", env.get("STRIX_LLM"))
@@ -229,4 +240,5 @@ finally:
 
 print()
 print("STAGE C/D/E WIRING TEST: %d passed, %d failed" % (len(PASSES), len(FAILS)))
-sys.exit(1 if FAILS else 0)
+if __name__ == "__main__":
+    sys.exit(1 if FAILS else 0)

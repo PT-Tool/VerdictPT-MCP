@@ -339,4 +339,5 @@ check("#22 candidates land in runs/, findings.json is byte-identical",
       ti.get("saved_to"))
 
 print("\nWS-CONTEXT: %d passed, %d failed" % (passed, failed))
-sys.exit(1 if failed else 0)
+if __name__ == "__main__":
+    sys.exit(1 if failed else 0)

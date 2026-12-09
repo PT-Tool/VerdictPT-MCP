@@ -20,6 +20,25 @@ _DEFAULT_PORT = {"http": 80, "https": 443}
 _METHODS = ("GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS")
 _PID_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 
+# Common paths where OpenAPI/Swagger specs are served.
+OPENAPI_SPEC_PATHS = [
+    "/openapi.json", "/openapi.yaml",
+    "/swagger.json", "/swagger.yaml",
+    "/api/v1/openapi.json", "/api/v2/openapi.json",
+    "/api-docs", "/api-docs/swagger.json", "/api-docs/openapi.json",
+    "/v2/api-docs", "/v3/api-docs",
+    "/.well-known/openapi", "/.well-known/api-catalog",
+]
+
+# Query-param names that are almost certainly object identifiers.
+_ID_PARAM_RE = re.compile(
+    r"^(?:id|user_id|account_id|object_id|item_id|resource_id|"
+    r"ticket_id|order_id|product_id|doc_id|file_id|message_id|"
+    r"post_id|comment_id|profile_id|customer_id|payment_id|"
+    r"entity_id|record_id)$",
+    re.I,
+)
+
 
 def valid_project_id(pid):
     """A RedAmon project id is embedded in a Cypher literal, so it must be a
@@ -183,3 +202,188 @@ def read_catalog(pipeline_dir, target):
         return json.loads(catalog_path(pipeline_dir, target).read_text(encoding="utf-8"))
     except Exception:
         return None
+
+
+def extract_query_id_params(records):
+    """Return {path: [param_name, ...]} for endpoint records whose query param
+    names look like object identifiers (id, user_id, account_id, etc.). Used to
+    build the IDOR test matrix for query-param endpoints (/search?user_id=1)."""
+    result = {}
+    for rec in (records or []):
+        id_params = [p for p in (rec.get("params") or [])
+                     if _ID_PARAM_RE.match(p)]
+        if id_params:
+            result[rec.get("path", "/")] = id_params
+    return result
+
+
+def extract_id_patterns(paths):
+    """Extract resource -> [id, ...] from a list of URL paths.
+
+    Detects purely-numeric path segments (/accounts/1) and word_NNN[.ext]
+    patterns (/docs/download/doc_001.pdf). Returns {resource: [id, ...]}.
+    Pure function; never raises."""
+    num_re = re.compile(r"^\d+$")
+    named_re = re.compile(r"^(\w+)_(\d+)(\.[a-zA-Z]+)?$")
+    resource_ids: dict = {}
+    for path in paths:
+        parts = [p for p in (path or "").split("/") if p]
+        for i, part in enumerate(parts):
+            if num_re.match(part):
+                resource = parts[i - 1] if i > 0 else "root"
+                resource_ids.setdefault(resource, [])
+                if part not in resource_ids[resource]:
+                    resource_ids[resource].append(part)
+            else:
+                m = named_re.match(part)
+                if m:
+                    resource = m.group(1)
+                    resource_ids.setdefault(resource, [])
+                    if part not in resource_ids[resource]:
+                        resource_ids[resource].append(part)
+    for k in resource_ids:
+        resource_ids[k].sort()
+    return resource_ids
+
+
+def _host_of(url):
+    try:
+        return (urllib.parse.urlsplit(url if "://" in url else "http://" + url).hostname or "").lower()
+    except Exception:
+        return ""
+
+
+def build_surface_map(pipeline_dir, target, deep_eye_dir=None, cap=200):
+    """Consolidated discovered surface: crawl + Deep Eye + surface catalog +
+    OpenAPI spec + JS bundle analysis. Normalized, target-host only, deduped,
+    with concrete ID patterns. Shared by the plan builder and tool seeders.
+    Cap raised from 60→200 to support exhaustive IDOR enumeration (§3 brief).
+    Pure read-only; never raises. Returns
+    {"endpoints": [path...], "id_patterns": {resource: [id...]},
+     "query_id_params": {path: [param_name...]},
+     "sources": {path: [src...]}, "total_before_cap": int}."""
+    pipeline_dir = Path(pipeline_dir)
+    de_dir = Path(deep_eye_dir) if deep_eye_dir else (pipeline_dir.parent / "deep-eye")
+    target_host = _host_of(target)
+    raw_pairs = []  # (url_string, source_name)
+
+    # Source 1: crawl file (runs/crawl-<slug>.json). The crawl layer names it
+    # from the HOST only (scheme stripped), as site_fingerprint._slug and
+    # target_credentials.sanitize_target do; match both slug forms.
+    host = target_host or str(target or "")
+    # sanitize_target keeps internal hyphens, turns dots/other chars into "_"
+    # (app.example.com -> app_example_com);
+    # _sf._slug turns every separator into "_". Accept both.
+    _host_sani = re.sub(r"[^a-z0-9-]+", "_", host.lower()).strip("_") or "target"
+    _host_slug = re.sub(r"[^a-z0-9]+", "_", host.lower()).strip("_") or "target"
+    for slug in {_host_sani, _host_slug}:
+        if not slug:
+            continue
+        crawl_file = pipeline_dir / "runs" / ("crawl-%s.json" % slug)
+        if crawl_file.exists():
+            try:
+                cd = json.loads(crawl_file.read_text(encoding="utf-8"))
+                for u in (cd.get("urls") or []):
+                    raw_pairs.append((str(u), "crawl"))
+            except Exception:
+                pass
+
+    # Source 2: latest VALID Deep Eye report (discovered_urls), newest-first.
+    # Only take the FIRST report that actually covers this target: a newer
+    # report for a DIFFERENT target must not shadow this target's real report
+    # (its URLs would all be host-filtered out and the loop would exit empty).
+    try:
+        import glob as _g
+        for p in sorted(_g.glob(str(de_dir / "reports" / "*.json")),
+                        key=os.path.getmtime, reverse=True):
+            try:
+                raw = json.loads(Path(p).read_text(encoding="utf-8"))
+            except Exception:
+                continue
+            if not isinstance(raw, dict):
+                continue
+            du = raw.get("discovered_urls")
+            if not (isinstance(du, list) and du):
+                continue
+            du = [str(u) for u in du]
+            if target_host and not any(_host_of(u) == target_host for u in du):
+                continue  # report is for another target -- keep looking
+            for u in du:
+                raw_pairs.append((u, "deepeye"))
+            break
+    except Exception:
+        pass
+
+    # Source 3: surface catalog.
+    catalog = read_catalog(pipeline_dir, target) or {}
+    for rec in (catalog.get("endpoints") or []):
+        if isinstance(rec, dict) and rec.get("url"):
+            raw_pairs.append((rec["url"], "surface-catalog"))
+
+    # Source 4: OpenAPI/Swagger spec (written by crawl_authenticated when found).
+    # Slug forms must match what crawl.py uses for its openapi file name.
+    for slug in {_host_sani, _host_slug}:
+        if not slug:
+            continue
+        openapi_file = Path(pipeline_dir) / "runs" / ("crawl-openapi-%s.json" % slug)
+        if openapi_file.exists():
+            try:
+                od = json.loads(openapi_file.read_text(encoding="utf-8"))
+                origin = str(od.get("origin", "") or "")
+                for p in (od.get("paths") or []):
+                    if isinstance(p, str) and p.startswith("/"):
+                        full = (origin.rstrip("/") + p) if origin else p
+                        raw_pairs.append((full if "://" in full
+                                         else "https://" + target_host + p,
+                                         "openapi"))
+            except Exception:
+                pass
+            break  # one slug match is enough
+
+    # Source 5: JS bundle analysis (runs/js-analysis-<host>.json).
+    for slug in {_host_sani, _host_slug, re.sub(r"[^a-z0-9_]", "_", host.lower()).strip("_")}:
+        if not slug:
+            continue
+        js_file = Path(pipeline_dir) / "runs" / ("js-analysis-%s.json" % slug)
+        if js_file.exists():
+            try:
+                jd = json.loads(js_file.read_text(encoding="utf-8"))
+                for ep in (jd.get("endpoints_found") or []):
+                    ep_path = str(ep.get("endpoint", "") or "")
+                    if ep_path.startswith("/"):
+                        raw_pairs.append(("https://" + target_host + ep_path, "js-bundle"))
+                    elif ep_path.startswith("http"):
+                        raw_pairs.append((ep_path, "js-bundle"))
+            except Exception:
+                pass
+            break
+
+    path_sources: dict = {}
+    # Also track full records for query-param extraction.
+    path_records: dict = {}
+    for url_str, src in raw_pairs:
+        norm = normalize_url(url_str)
+        if norm is None:
+            continue
+        # FAIL-CLOSED: if the target's own host could not be parsed, refuse
+        # every URL rather than letting a stale/other-target endpoint through.
+        if not target_host or _host_of(norm["url"]) != target_host:
+            continue
+        path = norm["path"]
+        path_sources.setdefault(path, set()).add(src)
+        if norm["params"] and path not in path_records:
+            path_records[path] = norm["params"]
+
+    all_paths = sorted(path_sources.keys())
+    total_before_cap = len(all_paths)
+    capped = all_paths[:cap] if len(all_paths) > cap else all_paths
+    # Build a minimal records list for query_id_params extraction.
+    _recs_for_qip = [{"path": p, "params": path_records.get(p, [])} for p in all_paths]
+    return {
+        "endpoints": capped,
+        "id_patterns": extract_id_patterns(all_paths),
+        "query_id_params": extract_query_id_params(_recs_for_qip),
+        "sources": {p: sorted(path_sources[p]) for p in capped},
+        "total_before_cap": total_before_cap,
+    }
+

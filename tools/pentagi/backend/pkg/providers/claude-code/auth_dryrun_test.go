@@ -114,7 +114,7 @@ func TestContainerAuthEndToEnd(t *testing.T) {
 	}
 	// Set the token after construction: construction refused it above in
 	// step 8's shape, but the spawn must not inherit it either.
-	t.Setenv("CLAUDE_CODE_OAUTH_TOKEN", "sk-ant-oat-TEST-PLACEHOLDER")
+	t.Setenv("CLAUDE_CODE_OAUTH_TOKEN", "sk-ant-oat-fake")
 	text, err := p2.Call(context.Background(), pconfig.OptionsTypeSimple, "Reply with exactly the word: pong")
 	if err != nil {
 		t.Fatalf("step 5: Call failed: %v", err)
@@ -177,7 +177,7 @@ func TestContainerAuthEndToEnd(t *testing.T) {
 	}
 
 	// 8. A second token set → New() refuses.
-	t.Setenv("CLAUDE_CODE_OAUTH_TOKEN", "sk-ant-oat-TEST-PLACEHOLDER")
+	t.Setenv("CLAUDE_CODE_OAUTH_TOKEN", "sk-ant-oat-fake-second-session")
 	if _, err := newProvider(binary); err == nil {
 		t.Fatalf("step 8: CLAUDE_CODE_OAUTH_TOKEN set: expected refusal, got nil")
 	} else if !strings.Contains(err.Error(), "second token") {

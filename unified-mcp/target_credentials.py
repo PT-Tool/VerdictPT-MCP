@@ -89,8 +89,10 @@ the auth_config_for_tool dispatcher). Empirical channel results:
 """
 
 import base64
+import ipaddress
 import os
 import re
+import time
 from html.parser import HTMLParser
 import shutil
 import subprocess
@@ -106,6 +108,114 @@ PIPELINE_DIR = Path(os.environ.get(
 BASIC_AUTH_ENV = PIPELINE_DIR / ".target-basic-auth.env"
 APP_ACCOUNTS_ENV = PIPELINE_DIR / ".target-app-accounts.env"
 NUCLEI_BASE_CONFIG = Path.home() / ".config" / "nuclei" / "config.yaml"
+OAST_CALLBACK_ENV = "VERDICT_OAST_CALLBACK"
+OAST_CALLBACK_FILE = PIPELINE_DIR / ".oast-callback.env"
+
+
+def is_public_callback_url(url):
+    """True only for an http(s) URL whose host a REMOTE target could reach.
+    Rejects empty, non-http(s), localhost/0.0.0.0/*.local, and any
+    loopback/private/link-local/unspecified/reserved/CGNAT IP literal.
+    DNS names pass (not resolved here). Pure: no DNS, no network."""
+    if not url:
+        return False
+    if "://" not in url:
+        return False
+    try:
+        import urllib.parse as _up
+        parts = _up.urlsplit(url)
+    except Exception:
+        return False
+    if parts.scheme not in ("http", "https"):
+        return False
+    host = (parts.hostname or "").lower()
+    if not host:
+        return False
+    if host in ("localhost", "0.0.0.0") or host.endswith(".local"):
+        return False
+    try:
+        addr = ipaddress.ip_address(host)
+        if (addr.is_loopback or addr.is_private or addr.is_link_local
+                or addr.is_unspecified or addr.is_reserved
+                or addr in ipaddress.ip_network("100.64.0.0/10")):
+            return False
+        return True
+    except ValueError:
+        return True
+
+
+def oast_callback_url(base_config=None):
+    """The publicly reachable OAST callback URL to hand Deep Eye, else None.
+    Precedence: env VERDICT_OAST_CALLBACK, then .oast-callback.env, then the
+    scanner.oast_callback_url line in base_config. A loopback/private/empty
+    value returns None (never pretend a URL a remote target cannot reach)."""
+    cand = os.environ.get(OAST_CALLBACK_ENV, "").strip()
+    from_env = bool(cand)
+    if not cand and OAST_CALLBACK_FILE.exists():
+        try:
+            data = _read_env_file(OAST_CALLBACK_FILE)
+            cand = data.get(OAST_CALLBACK_ENV, "").strip()
+        except Exception:
+            pass
+    if not cand and base_config is not None:
+        try:
+            text = Path(base_config).read_text(encoding="utf-8")
+            m = re.search(r'^\s*oast_callback_url:\s*["\']?([^"\'\n#]*)',
+                          text, re.MULTILINE)
+            if m:
+                cand = m.group(1).strip()
+        except Exception:
+            pass
+    if not is_public_callback_url(cand):
+        return None
+    # An explicitly set ENV value is the operator's deliberate choice -- trust
+    # it (they may point at their own OAST infra the resolver here cannot see).
+    # A value that came from the file is written by the ephemeral interactsh
+    # session and CAN go stale when that client dies; verify it still resolves
+    # so the pipeline never claims OAST coverage it does not have.
+    if not from_env and not _oast_host_live(cand):
+        _degraded.note("target_credentials",
+                       "OAST callback URL set but its host does not resolve "
+                       "(stale interactsh session?) -- treating as no OAST")
+        return None
+    return cand
+
+
+_OAST_LIVE_CACHE = {}   # host -> (epoch, bool)
+_OAST_LIVE_TTL_S = 120
+
+
+def _oast_host_live(url: str) -> bool:
+    """True if the URL's host resolves. Cached for _OAST_LIVE_TTL_S.
+    Fail-safe: a resolver ERROR is treated as 'live' (do not falsely disable a
+    working OAST on a transient DNS blip); only a definitive NXDOMAIN returns
+    False."""
+    try:
+        from urllib.parse import urlsplit as _us
+        host = (_us(url).hostname or "").strip()
+    except Exception:
+        return True
+    if not host:
+        return True
+    now = time.time()
+    hit = _OAST_LIVE_CACHE.get(host)
+    if hit and (now - hit[0]) < _OAST_LIVE_TTL_S:
+        return hit[1]
+    live = True
+    try:
+        import socket as _socket
+        _socket.getaddrinfo(host, None)
+        live = True
+    except _socket.gaierror as _ge:
+        # EAI_NONAME / -2 = definitive "no such host"; other codes are transient.
+        if getattr(_ge, "errno", None) in (-2, -5) or "Name or service not known" in str(_ge):
+            live = False
+        else:
+            live = True
+    except Exception:
+        live = True
+    _OAST_LIVE_CACHE[host] = (now, live)
+    return live
 
 
 import degraded as _degraded  # P5: records recovered failures
@@ -151,7 +261,7 @@ def _creds_scope_ok(target: str) -> bool:
 
 def sanitize_target(target: str) -> str:
     """Host key for filenames and the scope check. Dots become underscores
-    (203.0.113.30 -> 203_0_113_30). IPv6 literals keep their whole address
+    (13.206.190.44 -> 13_206_190_44). IPv6 literals keep their whole address
     under an ipv6_ prefix: they used to collapse to "target" or "2001", so one
     IPv6 host's credentials could be served to another (A4/scope bypass)."""
     host = host_of(target)
@@ -402,7 +512,7 @@ def auth_status(target: str) -> dict:
     }
 
 
-def deepeye_config_overlay(target: str, base_config, out_path, actor=None):
+def deepeye_config_overlay(target: str, base_config, out_path, actor=None, oast_url=None):
     """Per-run Deep Eye config with the auth headers injected.
 
     Copies base_config to out_path (0600) and replaces the
@@ -414,9 +524,14 @@ def deepeye_config_overlay(target: str, base_config, out_path, actor=None):
     caller runs unauthenticated and says so. Raises ValueError if
     the config has no `custom_headers:` line (fail loudly -- never
     run a scan that silently pretends to be authenticated).
+    If oast_url is given and the config has an oast_callback_url line,
+    it is replaced with the given URL in both auth and no-auth branches.
     """
     out_path = Path(out_path)
     text = Path(base_config).read_text(encoding="utf-8")
+    if oast_url:
+        oast_pat = re.compile(r'^(\s*oast_callback_url:\s*).*$', re.MULTILINE)
+        text = oast_pat.sub(lambda m: m.group(1) + '"' + oast_url + '"', text, count=1)
     headers, _meta = auth_headers_for(target, actor=actor)
     if not headers:
         out_path.write_text(text, encoding="utf-8")
@@ -568,7 +683,7 @@ def delete_quietly(path):
 # the command string sent to the HexStrike server, so it never lands
 # in hexstrike-server.log, approvals.log, the run manifest, or
 # findings.json runs[]. It IS visible in the tool's argv while the
-# tool runs (same-user ps only -- this box has one user, user,
+# tool runs (same-user ps only -- this box has one user, myank2082,
 # who already owns the credential files, so there is no additional
 # exposure on this box). If the box ever gains a second user, the
 # wrapper channel must be re-assessed. The alternative -- leaving
@@ -813,10 +928,11 @@ AUTH_SIGNIN_ALLOWANCE_SECONDS = 60 * 60
 # B6: a stored replay session with no expires_at is valid for this long only
 # (default 1 hour). Older sessions must be re-minted by auth_verify.
 REPLAY_SESSION_MAX_AGE_SECONDS = int(os.environ.get(
-    "VERDICT_REPLAY_MAX_AGE_SECONDS", "3600"))
+    "VERDICT_REPLAY_MAX_AGE_SECONDS", "21600"))  # 6h -- a real run exceeds 1h
 # B7/probe: a redirect whose PATH is a login page (not e.g. /authors).
 LOGIN_PATH_RE = re.compile(
-    r"(^|[/?#])(login|signin|sign-in|auth|authenticate|sso)([/?#]|$)", re.I)
+    r"(^|[/?#])(login|signin|sign-in|auth|authenticate|sso)"
+    r"(\.(php|html?|aspx?|jsp))?([/?#]|$)", re.I)
 # C4: the only route past a challenge is a human-minted replay session (C2).
 CAPTCHA_ROUTE_HINT = ("Verdict does not solve challenges (C4). Route: a human "
     "signs in once in a browser and stores the session as a replay session; "
@@ -1797,6 +1913,41 @@ CSRF_FIELD_NAMES = ("csrf_token", "csrf-token", "_csrf", "_token",
                     "csrfmiddlewaretoken", "xsrf_token")
 
 
+def _cookie_header_from_set_cookie(set_cookie_values):
+    """Collapse Set-Cookie headers into one request Cookie header.
+
+    A response may set the SAME cookie name twice (DVWA's login page emits
+    two different PHPSESSID values on a plain GET: the page's own session
+    plus a security-level session). Joining both into "PHPSESSID=a;
+    PHPSESSID=b" is ambiguous -- the server binds the CSRF token to one
+    session while the client offers both, and the login POST is then
+    rejected with a redirect back to login.php. Per RFC 6265 a later
+    Set-Cookie for the same name REPLACES the earlier one, so drop the
+    earlier value (last wins). Names/values keep the same split at ";" that
+    the rest of this module uses (attributes are discarded)."""
+    jar = {}
+    for raw in set_cookie_values or []:
+        if not raw or not str(raw).strip():
+            continue
+        pair = str(raw).split(";", 1)[0].strip()
+        name, sep, value = pair.partition("=")
+        if not sep or not name:
+            continue
+        jar[name] = value
+    return "; ".join("%s=%s" % (k, v) for k, v in jar.items())
+
+
+def _merge_cookie_strings(*cookie_strings):
+    """Merge request Cookie strings, later values replacing earlier ones."""
+    jar = {}
+    for raw in cookie_strings:
+        for pair in str(raw or "").split(";"):
+            name, sep, value = pair.strip().partition("=")
+            if sep and name:
+                jar[name] = value
+    return "; ".join("%s=%s" % (k, v) for k, v in jar.items())
+
+
 def _tls_context(verify: bool):
     """TLS context for a login request. Verification is ON by default. It is
     turned off only when the human-written login prompt sets
@@ -1843,10 +1994,8 @@ def csrf_fetch(login_url: str, timeout=30, headers=None, tls_verify=True):
         resp = conn.getresponse()
         body = resp.read().decode("utf-8", "replace")
         resp_headers = {k.lower(): v for k, v in resp.getheaders()}
-        cookies = []
-        for header, value in resp.getheaders():
-            if header.lower() == "set-cookie":
-                cookies.append(value.split(";", 1)[0].strip())
+        cookies = [value for header, value in resp.getheaders()
+                   if header.lower() == "set-cookie"]
         conn.close()
     except Exception as exc:
         return {"token": None, "token_field": None, "cookies": None,
@@ -1871,7 +2020,7 @@ def csrf_fetch(login_url: str, timeout=30, headers=None, tls_verify=True):
         # token something custom). The login prompt can pin the field.
         token_field, token = next(iter(parser.hidden.items()))
     return {"token": token, "token_field": token_field,
-            "cookies": "; ".join(cookies) if cookies else None,
+            "cookies": _cookie_header_from_set_cookie(cookies) or None,
             "status": resp.status, "error": None,
             "body": body, "resp_headers": resp_headers}
 
@@ -2631,7 +2780,7 @@ def _email_second_factor(target, role, login_url, location, resp_body, session_c
                 "evidence": ("the email code step is on another origin (%s); the code is "
                              "not sent there" % urllib.parse.urlsplit(mfa_url).hostname)}
     code_field = ((prompt or {}).get("fields") or {}).get("code") or "code"
-    cookie_hdr = "; ".join(x for x in (session_cookie, cookies) if x)
+    cookie_hdr = _merge_cookie_strings(session_cookie, cookies)
     mailbox_reason = mailbox.get("reason")
     code = arrived = None
     if mailbox_reason is None:
@@ -2661,8 +2810,7 @@ def _email_second_factor(target, role, login_url, location, resp_body, session_c
                     "steps": steps, "reason": "login-submit-failed",
                     "used_skill": used_skill,
                     "evidence": "the mailbox code could not be submitted (%s)" % base}
-        new_cookie = "; ".join(c.split(";", 1)[0].strip()
-                               for c in (rh.get("set-cookie") or []) if c.strip())
+        new_cookie = _cookie_header_from_set_cookie(rh.get("set-cookie") or [])
         if _success_matches(signal, status, loc, rb):
             record_login_skill(target, role, steps, signal)
             return {"ok": True, "status": "ok",
@@ -2745,8 +2893,7 @@ def submit_mfa_code(target: str, role: str, code: str = "", approved: bool = Fal
         return {"status": "failed", "tool": "mfa_submit_code", "role": role,
                 "reason": "login-submit-failed"}
     if _success_matches(rec.get("signal") or {}, status, loc, rb):
-        new_cookie = "; ".join(c.split(";", 1)[0].strip()
-                               for c in (rh.get("set-cookie") or []) if c.strip())
+        new_cookie = _cookie_header_from_set_cookie(rh.get("set-cookie") or [])
         saved = bool(new_cookie) and save_replay_session(
             target, cookie=new_cookie, actor=role, minted_by="mfa-manual") is not None
         _mfa_drop_pending(target, role)
@@ -2882,11 +3029,20 @@ def _cookie_with_extras(session_cookie, prompt):
     if not isinstance(extras, dict):
         return session_cookie
     safe = re.compile(r"[A-Za-z0-9_.-]+")
-    have = {x.split("=", 1)[0].strip() for x in (session_cookie or "").split(";") if "=" in x}
+    # An explicit extra_cookies value MUST override the session's own value.
+    # DVWA 1.0.7 mints a new session with security=high; if the prompt asks
+    # for security=low, the high cookie on the session would otherwise win and
+    # every request would silently run at high (all modules hardened). So drop
+    # any session cookie whose name is named in extras, then append the
+    # prompt's pair. (2026-12-04: the previous `k not in have` test dropped
+    # the override exactly when it was needed.)
+    override = {k for k in extras if isinstance(k, str)}
+    kept = [x for x in (session_cookie or "").split(";")
+            if x.strip() and x.split("=", 1)[0].strip() not in override]
     pairs = [k + "=" + v for k, v in extras.items()
              if isinstance(k, str) and isinstance(v, str)
-             and safe.fullmatch(k) and safe.fullmatch(v) and k not in have]
-    return "; ".join(x for x in [session_cookie or ""] + pairs if x)
+             and safe.fullmatch(k) and safe.fullmatch(v)]
+    return "; ".join(x for x in kept + pairs if x)
 
 
 def attempt_login(target: str, role: str, timeout=60):
@@ -2968,7 +3124,17 @@ def attempt_login(target: str, role: str, timeout=60):
     # The fetch carries the Basic Auth header when the target sits
     # behind Basic Auth -- otherwise the fetch gets a 401 and no
     # CSRF token is found.
+    # CRITICAL: it must NOT carry the stored REPLAY-SESSION Cookie. When it
+    # does, the app treats the request as an already-authenticated session,
+    # issues no fresh PHPSESSID, and serves a CSRF token bound to that OLD
+    # session -- so the subsequent login POST (which must present the fresh
+    # session) fails with a redirect back to login. A login attempt always
+    # starts a NEW session: send only Authorization (Basic), never the app
+    # Cookie. (2026-12-04, DVWA security=medium: this is what made a fresh
+    # login fail while a hand-rolled curl succeeded.)
     _fetch_headers, _fm = auth_headers_for(target, actor=role)
+    _fetch_headers = {k: v for k, v in (_fetch_headers or {}).items()
+                      if k.lower() != "cookie"}
     csrf = csrf_fetch(login_url, timeout=timeout,
                       headers=_fetch_headers, tls_verify=_tls_verify)
     if csrf.get("error") and csrf["error"] != "fetch-failed":
@@ -2985,6 +3151,12 @@ def attempt_login(target: str, role: str, timeout=60):
                 "evidence": _page_challenge["evidence"] + "; " + CAPTCHA_ROUTE_HINT,
                 "used_skill": used_skill}
     cookies = csrf.get("cookies") or ""
+    # Normalize the fetched cookies (dedupe duplicate names, apply the prompt's
+    # extra_cookies) ONCE, so the login POST's Cookie header and the session
+    # returned on success are identical. This must run even when the fetch set
+    # no cookies: a prompt's extra_cookies (e.g. DVWA's security=low) still have
+    # to ride the login request, and _cookie_with_extras("", prompt) yields them.
+    cookies = _cookie_with_extras(cookies, prompt)
     token = csrf.get("token")
     token_field = (prompt or {}).get("csrf_field") or csrf.get("token_field")
     # --- Login-form auto-detection: the form the page already served. ---
@@ -3041,9 +3213,8 @@ def attempt_login(target: str, role: str, timeout=60):
                     "evidence": "csrf_url status %s, no token" % st,
                     "used_skill": used_skill}
         api_csrf = str(tok)
-        jar = "; ".join(c.split(";", 1)[0].strip()
-                        for c in (rh.get("set-cookie") or []) if c.strip())
-        cookies = "; ".join(x for x in [cookies, jar] if x)
+        jar = _cookie_header_from_set_cookie(rh.get("set-cookie") or [])
+        cookies = _merge_cookie_strings(cookies, jar)
     # --- Step 2: submit the credentials (+ CSRF token). ---
     form = {user_field: email, pass_field: password}
     if _det is not None:
@@ -3077,18 +3248,6 @@ def attempt_login(target: str, role: str, timeout=60):
                        "User-Agent": "Verdict/1.0"}
     if cookies:
         req_headers["Cookie"] = cookies
-    # Cookies the app needs on the login request, e.g. DVWA 1.0.7 reads
-    # security=low (a new session starts at high). Names and values are
-    # restricted to safe characters so a prompt cannot inject headers.
-    _extra_cookies = (prompt or {}).get("extra_cookies") or {}
-    if isinstance(_extra_cookies, dict):
-        _safe = re.compile(r"[A-Za-z0-9_.-]+")
-        _pairs = [k + "=" + v for k, v in _extra_cookies.items()
-                  if isinstance(k, str) and isinstance(v, str)
-                  and _safe.fullmatch(k) and _safe.fullmatch(v)]
-        if _pairs:
-            req_headers["Cookie"] = "; ".join(
-                x for x in [req_headers.get("Cookie", "")] + _pairs if x)
     if api_csrf:
         req_headers["x-csrf-token"] = api_csrf
     # The login POST carries the Basic Auth header too when the
@@ -3124,8 +3283,7 @@ def attempt_login(target: str, role: str, timeout=60):
                              "or a human-minted replay session" % _idp_host),
                 "used_skill": used_skill}
     set_cookie = resp_headers.get("set-cookie") or []
-    session_cookie = "; ".join(
-        c.split(";", 1)[0].strip() for c in set_cookie if c.strip())
+    session_cookie = _cookie_header_from_set_cookie(set_cookie)
     if not session_cookie and cookies:
         session_cookie = cookies
     # --- Step 3: TOTP when a 2FA prompt is detected. ---
@@ -3188,8 +3346,7 @@ def attempt_login(target: str, role: str, timeout=60):
                     "reason": "totp-submit-failed",
                     "evidence": resp_body, "used_skill": used_skill}
         set_cookie = resp_headers.get("set-cookie") or []
-        new_cookie = "; ".join(
-            c.split(";", 1)[0].strip() for c in set_cookie if c.strip())
+        new_cookie = _cookie_header_from_set_cookie(set_cookie)
         if new_cookie:
             session_cookie = new_cookie
     # --- Step 4: check the success signal. ---

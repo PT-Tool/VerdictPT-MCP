@@ -518,4 +518,5 @@ if GEN is not None:
 
 print("")
 print("WS-FIX SUITE: %d passed, %d failed" % (PASS, FAIL))
-sys.exit(1 if FAIL else 0)
+if __name__ == "__main__":
+    sys.exit(1 if FAIL else 0)

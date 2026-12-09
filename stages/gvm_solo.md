@@ -31,10 +31,13 @@ on scope. It is the network/service backup for Deep Eye (Stage B).
 # 1. Stop everything else first (verify: docker ps shows nothing).
 # 2. Start (after approval)
 cd ~/tools/redamon && ./redamon.sh up --gvm
-# 3. Wait for the first feed sync (~30 min), run the GVM scan for the
-#    approved target/scope from the RedAmon web UI.
-# 4. Export findings, import into ~/tools/verdict/findings.json
-#    (poc_status=unvalidated -- GVM findings still need Stage E).
+# 3. Wait for the first feed sync (~30 min). Check with:
+#    gvm_solo(answer='status')
+# 4. Trigger the scan (proposal + approved):
+#    gvm_solo(answer='scan')   -- shows proposal
+#    gvm_solo(answer='scan', approved=true)  -- starts GVM scan via
+#    recon-orchestrator POST /gvm/<project_id>/start (no web UI).
+#    Results are imported as unvalidated candidates automatically.
 # 5. Stop
 cd ~/tools/redamon && ./redamon.sh down
 ```
@@ -49,6 +52,6 @@ cd ~/tools/redamon && ./redamon.sh down
   (see AGENTS.md). Never write findings.json yourself.
 - NO per-tool model (decided 2026-11-27): the console is the only
   brain. No tool points at Ollama or any model; there is no shared
-  model endpoint and no setup.env. Strix / Shannon / PentAGI return
-  `unavailable_no_model` -- the console validates candidates with
-  deterministic tools and records proof via import_validated_findings.
+  model endpoint and no setup.env. Strix, Shannon and PentAGI are
+  wired to the headless Claude Code backend (2026-12-01); all other
+  tools are deterministic CLI — no model, no browser UI.

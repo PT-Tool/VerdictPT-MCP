@@ -210,4 +210,5 @@ check("dalfox: exit 1 (findings reported) counts as a completed run",
 
 print("")
 print("hardening checks: %d failed" % len(FAILS))
-sys.exit(1 if FAILS else 0)
+if __name__ == "__main__":
+    sys.exit(1 if FAILS else 0)

@@ -97,6 +97,7 @@ import argparse
 import hashlib
 import html
 import json
+import math
 import re
 import shlex
 import sys
@@ -522,8 +523,9 @@ def render_evidence_steps(finding):
 
 
 def _poc_banner_html():
-    """UNVALIDATED — NOT CONFIRMED banner for Section 4.0 PoC boxes."""
-    return ('<p style="margin: 0 0 15px 0; color: #991B1B; font-size: 0.95rem; '
+    """UNVALIDATED — NOT CONFIRMED banner for Section 4.0 PoC boxes. Light red
+    on the dark PoC panel so it stays readable."""
+    return ('<p style="margin: 0 0 15px 0; color: #fca5a5; font-size: 0.95rem; '
             'font-weight: bold;">UNVALIDATED — NOT CONFIRMED: this probe was '
             'recorded by a scanner and has not been proven with a working '
             'proof-of-concept. Reproduce it by hand before treating it as '
@@ -538,39 +540,46 @@ def _poc_box_shell(finding, vuln, bash, python, unvalidated, intro=None,
     intro overrides the default script text; note is shown instead of
     scripts when both are empty (no recorded proof at all)."""
     copy_btn = ('<button class="copy-btn" onclick="copyToClipboard(this)" '
-                'style="background-color: #e2e8f0; border: none; padding: 4px 10px; '
-                'border-radius: 4px; cursor: pointer; font-size: 0.8rem; '
-                'font-weight: bold; color: #334155;">Copy</button>')
+                'style="background-color: #334155; border: 1px solid #475569; '
+                'padding: 4px 10px; border-radius: 4px; cursor: pointer; '
+                'font-size: 0.8rem; font-weight: bold; color: #e2e8f0;">Copy</button>')
     banner = _poc_banner_html() if unvalidated else ""
     if bash or python:
         intro_html = intro or (
-            '<p style="margin: 0 0 15px 0; color: #15803D; font-size: 0.95rem;">'
+            '<p style="margin: 0 0 15px 0; color: #cbd5e1; font-size: 0.95rem;">'
             'Automated exploit scripts have been generated for this vulnerability. '
             'Run these scripts to deterministically verify the finding without '
             'manually reconstructing the request.</p>')
     else:
         intro_html = (
-            '<p style="margin: 0 0 15px 0; color: #15803D; font-size: 0.95rem;">'
+            '<p style="margin: 0 0 15px 0; color: #cbd5e1; font-size: 0.95rem;">'
             f'{esc(note)}</p>') if note else ""
+    # The PoC panel is deliberately DARK (black background, light text) so the real
+    # proof is readable and stands out. A light inline background with the inherited
+    # light .code-snippet text colour rendered the data invisible (white-on-white
+    # bug): light-gray text on near-white background.
+    code_style = ("background-color: #000000; color: #f1f5f9; "
+                  "border: 1px solid #334155; margin-bottom: 15px;")
+    label_style = "color: #93c5fd; font-size: 0.9rem;"
     bash_half = ""
     if bash:
         bash_half = f"""
                 <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 5px;">
-                    <strong style="color: #14532D; font-size: 0.9rem;">Bash Script ({esc(vuln)}.sh):</strong>
+                    <strong style="{label_style}">Bash Script ({esc(vuln)}.sh):</strong>
                     {copy_btn}
                 </div>
-                <div class="code-snippet" style="background-color: #F8FAFC; border-color: #CBD5E1; margin-bottom: 15px;">{esc(bash)}</div>"""
+                <div class="code-snippet" style="{code_style}">{esc(bash)}</div>"""
     python_half = ""
     if python:
         python_half = f"""
                 <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 5px;">
-                    <strong style="color: #14532D; font-size: 0.9rem;">Python Script ({esc(vuln)}.py):</strong>
+                    <strong style="{label_style}">Python Script ({esc(vuln)}.py):</strong>
                     {copy_btn}
                 </div>
-                <div class="code-snippet" style="background-color: #F8FAFC; border-color: #CBD5E1; margin-bottom: 15px;">{esc(python)}</div>"""
+                <div class="code-snippet" style="{code_style}">{esc(python)}</div>"""
     return f"""
-            <div style="margin-top: 20px; padding: 15px; background-color: #F0FDF4; border-left: 4px solid #16A34A;">
-                <h4 style="margin: 0 0 10px 0; color: #166534;">1-Click Reproducible PoC</h4>
+            <div style="margin-top: 20px; padding: 15px; background-color: #0b1220; border: 1px solid #334155; border-left: 4px solid #16A34A; border-radius: 8px;">
+                <h4 style="margin: 0 0 10px 0; color: #f1f5f9;">1-Click Reproducible PoC</h4>
                 {banner}
                 {intro_html}
                 {bash_half}{python_half}
@@ -955,6 +964,304 @@ def _revalidation_row(record):
             </tr>""" % esc(detail)
 
 
+def render_findings_charts(validated):
+    """Severity Distribution donut (SVG) + Risk Types bar (SVG).
+    SVG text uses CSS custom properties so it adapts to dark mode.
+    """
+    SEV_ORDER = ["critical", "high", "medium", "low", "info"]
+    SEV_COLORS = {
+        "critical": "#ef4444",
+        "high":     "#f87171",
+        "medium":   "#fb923c",
+        "low":      "#fbbf24",
+        "info":     "#60a5fa",
+    }
+    SEV_LABELS = {
+        "critical": "Critical",
+        "high":     "High",
+        "medium":   "Medium",
+        "low":      "Low",
+        "info":     "Informational",
+    }
+
+    sev_counts = {}
+    for f in validated:
+        s = norm_severity(f)
+        sev_counts[s] = sev_counts.get(s, 0) + 1
+    total = sum(sev_counts.values())
+
+    rt_counts = {}
+    for f in validated:
+        rt = RS.risk_type_for(f) if RS else "Security Vulnerability"
+        rt_counts[rt] = rt_counts.get(rt, 0) + 1
+    rt_sorted = sorted(rt_counts.items(), key=lambda x: -x[1])[:14]
+
+    # ── Donut SVG ────────────────────────────────────────────────
+    # Thin ring + elbow callouts (radial leg → horizontal tick → label).
+    CX, CY, R, r = 300, 210, 145, 104
+    VW, VH       = 600, 500
+    RADIAL       = 20    # px beyond arc to the elbow bend
+    HORIZ        = 42    # px horizontal from bend to label anchor
+
+    def _pt(deg, radius):
+        rad = math.radians(deg - 90)
+        return CX + radius * math.cos(rad), CY + radius * math.sin(rad)
+
+    segs = []
+    angle = 0.0
+    for sev in SEV_ORDER:
+        count = sev_counts.get(sev, 0)
+        if count == 0:
+            continue
+        sweep = (count / total * 360) if total else 0
+        segs.append({"sev": sev, "count": count, "start": angle, "sweep": sweep})
+        angle += sweep
+
+    # Arc paths — 2° gap between segments
+    GAP = 2.0
+    paths_svg = ""
+    for s in segs:
+        sa, sw = s["start"], s["sweep"]
+        if sw > GAP * 4 and len(segs) > 1:
+            adj_sa, adj_sw = sa + GAP / 2, sw - GAP
+        else:
+            adj_sa, adj_sw = sa, sw
+        adj_sw = min(adj_sw, 359.99)
+        large = 1 if adj_sw > 180 else 0
+        x1, y1 = _pt(adj_sa, R)
+        x2, y2 = _pt(adj_sa + adj_sw, R)
+        ix1, iy1 = _pt(adj_sa + adj_sw, r)
+        ix2, iy2 = _pt(adj_sa, r)
+        d = (f"M {x1:.1f},{y1:.1f} A {R},{R} 0 {large},1 {x2:.1f},{y2:.1f} "
+             f"L {ix1:.1f},{iy1:.1f} A {r},{r} 0 {large},0 {ix2:.1f},{iy2:.1f} Z")
+        paths_svg += f'<path d="{d}" fill="{SEV_COLORS[s["sev"]]}"/>\n'
+
+    if not segs:
+        paths_svg = (
+            f'<circle cx="{CX}" cy="{CY}" r="{R}" fill="#e5e7eb"/>'
+            f'<circle cx="{CX}" cy="{CY}" r="{r}" style="fill:var(--paper)"/>'
+        )
+
+    # Elbow callouts — radial leg from arc edge + horizontal tick + bold label
+    # Geometry: start at arc surface → radial to bend → horizontal to text.
+    callouts_svg = ""
+    for s in segs:
+        mid = s["start"] + s["sweep"] / 2
+        sx, sy = _pt(mid, R)              # arc outer-edge start
+        bx, by = _pt(mid, R + RADIAL)    # elbow bend (end of radial)
+        # horizontal direction: same side as the bend relative to centre
+        if bx >= CX:
+            ex     = bx + HORIZ
+            tx     = ex + 5
+            anchor = "start"
+        else:
+            ex     = bx - HORIZ
+            tx     = ex - 5
+            anchor = "end"
+        label = f'{SEV_LABELS[s["sev"]]} ({s["count"]})'
+        callouts_svg += (
+            # radial leg
+            f'<line x1="{sx:.1f}" y1="{sy:.1f}" x2="{bx:.1f}" y2="{by:.1f}" '
+            f'stroke="#9ca3af" stroke-width="1" stroke-linecap="round"/>\n'
+            # horizontal tick
+            f'<line x1="{bx:.1f}" y1="{by:.1f}" x2="{ex:.1f}" y2="{by:.1f}" '
+            f'stroke="#9ca3af" stroke-width="1" stroke-linecap="round"/>\n'
+            # label text
+            f'<text x="{tx:.1f}" y="{by:.1f}" text-anchor="{anchor}" '
+            f'dominant-baseline="middle" font-size="12.5" font-weight="600" '
+            f'style="fill:var(--ink);font-family:inherit">{esc(label)}</text>\n'
+        )
+
+    # Center: big total + subtitle
+    center_svg = (
+        f'<text x="{CX}" y="{CY - 10}" text-anchor="middle" font-size="44" '
+        f'font-weight="800" style="fill:var(--ink);font-family:inherit">{total}</text>\n'
+        f'<text x="{CX}" y="{CY + 20}" text-anchor="middle" font-size="13" '
+        f'style="fill:var(--muted);font-family:inherit">Total findings</text>\n'
+    )
+
+    # Legend block below the donut — circular dots, name (count)
+    non_zero = [(s, sev_counts[s]) for s in SEV_ORDER if sev_counts.get(s, 0) > 0]
+    n_total = len(non_zero)
+    MAX_ROW = 5          # all severities in one row
+    ROW_H = 36
+    n_rows = max(1, (n_total + MAX_ROW - 1) // MAX_ROW) if n_total else 0
+    arc_bottom  = CY + R
+    leg_block_h = n_rows * ROW_H
+    leg_top = arc_bottom + (VH - 8 - arc_bottom - leg_block_h) // 2
+
+    legend_svg = ""
+    for i, (sev, cnt) in enumerate(non_zero):
+        row = i // MAX_ROW
+        col = i % MAX_ROW
+        n_in_row = min(MAX_ROW, n_total - row * MAX_ROW)
+        slot_w  = VW // n_in_row
+        slot_cx = col * slot_w + slot_w // 2
+        item_y  = leg_top + row * ROW_H + ROW_H // 2
+        label   = f'{SEV_LABELS[sev]} ({cnt})'
+        item_w  = 10 + 8 + len(label) * 7
+        item_x  = slot_cx - item_w // 2
+        legend_svg += (
+            f'<circle cx="{item_x + 5}" cy="{item_y}" r="5" fill="{SEV_COLORS[sev]}"/>'
+            f'<text x="{item_x + 18}" y="{item_y}" dominant-baseline="middle" '
+            f'font-size="12" style="fill:var(--muted);font-family:inherit">'
+            f'{esc(label)}</text>\n'
+        )
+
+    donut_html = (
+        '<div class="chart-title">Severity Distribution</div>'
+        f'<svg viewBox="0 0 {VW} {VH}" width="100%" '
+        f'xmlns="http://www.w3.org/2000/svg" style="display:block;overflow:visible">'
+        f'{paths_svg}{callouts_svg}{center_svg}{legend_svg}'
+        f'</svg>'
+    )
+
+    # ── Bar chart SVG — same 600×500 viewBox as donut ────────────
+    # Bars are distributed evenly across the available height so the
+    # chart is always the same visual size as the donut beside it.
+    BVW = 600
+    BVH = 500
+    B_TOP = 42     # space above first bar (chart title area in SVG)
+    B_BOT = 46     # space below last bar (axis labels + "# of issues")
+    B_AVAIL = BVH - B_TOP - B_BOT   # 412 px for all rows
+    B_LW = 190     # label column width
+    B_X0 = B_LW + 14   # bar start x
+    B_BW = BVW - B_X0 - 28  # bar max width
+
+    if not rt_sorted:
+        bar_html = (
+            '<div class="chart-title">Risk Types</div>'
+            '<p style="color:var(--muted);font-size:13px">No risk type data.</p>'
+        )
+    else:
+        n_bars = len(rt_sorted)
+        max_c = rt_sorted[0][1]
+        row_h = B_AVAIL // n_bars
+        bar_h = min(32, max(14, row_h - 10))
+
+        # Evenly-spaced grid lines (5 ticks, visually evenly spaced)
+        n_ticks = 5
+        grid_svg = ""
+        tick_svg = ""
+        for ti in range(n_ticks):
+            tick_x = B_X0 + round(ti * B_BW / (n_ticks - 1))
+            tick_v = round(ti * max_c / (n_ticks - 1)) if max_c else 0
+            grid_svg += (
+                f'<line x1="{tick_x}" y1="{B_TOP}" x2="{tick_x}" '
+                f'y2="{B_TOP + n_bars * row_h}" '
+                f'style="stroke:var(--line)" stroke-width="1"/>\n'
+            )
+            tick_svg += (
+                f'<text x="{tick_x}" y="{B_TOP + n_bars * row_h + 16}" '
+                f'text-anchor="middle" font-size="10" '
+                f'style="fill:var(--muted);font-family:inherit">{tick_v}</text>\n'
+            )
+
+        bars_svg = ""
+        for i, (rt, count) in enumerate(rt_sorted):
+            mid_y = B_TOP + i * row_h + row_h // 2
+            bw = max(6, round(count / max_c * B_BW)) if max_c else 6
+            bar_y = mid_y - bar_h // 2
+            bars_svg += (
+                f'<text x="{B_LW}" y="{mid_y}" text-anchor="end" '
+                f'dominant-baseline="middle" font-size="12" '
+                f'style="fill:var(--ink);font-family:inherit">{esc(rt)}</text>\n'
+                f'<rect x="{B_X0}" y="{bar_y}" width="{bw}" height="{bar_h}" '
+                f'rx="4" fill="#818cf8"/>\n'
+                f'<text x="{B_X0 + bw + 6}" y="{mid_y}" '
+                f'dominant-baseline="middle" font-size="11" '
+                f'style="fill:var(--muted);font-family:inherit">{count}</text>\n'
+            )
+
+        axis_svg = (
+            f'<text x="{B_X0 + B_BW // 2}" y="{BVH - 10}" '
+            f'text-anchor="middle" font-size="11" '
+            f'style="fill:var(--muted);font-family:inherit"># of issues</text>\n'
+        )
+
+        bar_svg = (
+            f'<svg viewBox="0 0 {BVW} {BVH}" width="100%" '
+            f'xmlns="http://www.w3.org/2000/svg" style="display:block">'
+            f'{grid_svg}{bars_svg}{tick_svg}{axis_svg}'
+            f'</svg>'
+        )
+        bar_html = f'<div class="chart-title">Risk Types</div>{bar_svg}'
+
+    return (
+        '<div class="findings-charts">'
+        f'<div class="chart-box">{donut_html}</div>'
+        f'<div class="chart-box">{bar_html}</div>'
+        '</div>'
+    )
+
+
+def render_findings_index(validated, unvalidated, ctx):
+    """Compact findings index shown at the top of Section 3: severity
+    distribution counts + a 3-column table (Finding / Severity / Status)
+    for every validated finding, with unvalidated candidates appended
+    (truncated to 5 + a 'more' row to keep the index readable)."""
+    counts = {}
+    for f in validated:
+        s = norm_severity(f)
+        counts[s] = counts.get(s, 0) + 1
+
+    dist_items = []
+    for sev_name in ["critical", "high", "medium", "low", "info"]:
+        n = counts.get(sev_name, 0)
+        if n:
+            dist_items.append(
+                '<div class="sev-dist-item">'
+                '<span class="sev-dist-count %s">%d</span>'
+                '<span class="sev-dist-label">%s</span>'
+                '</div>' % (SEV_CLASS[sev_name], n, sev_name.capitalize()))
+
+    dist_html = '<div class="sev-dist">%s</div>' % "".join(dist_items)
+    total = len(validated)
+    unval_total = len(unvalidated)
+    find_id_by_vuln = ctx.get("find_id_by_vuln") or {}
+
+    rows = []
+    for f in validated:
+        sev = norm_severity(f)
+        title = str(f.get("finding", "Finding"))
+        param = f.get("parameter") or ""
+        if param == "N/A":
+            param = ""
+        vid = vuln_id(f.get("target", ""), f.get("finding", ""), param)
+        fid = find_id_by_vuln.get(vid, "")
+        label = ("%s — %s" % (esc(fid), esc(title))) if fid else esc(title)
+        rows.append(
+            '<tr>'
+            '<td><a href="#%s" style="color:var(--ink);text-decoration:none">%s</a></td>'
+            '<td><span class="badge %s" style="font-size:11px">%s</span></td>'
+            '<td><span class="status-chip">Active</span></td>'
+            '</tr>' % (esc(vid), label, SEV_CLASS[sev], esc(sev.upper())))
+
+    # Unvalidated candidates belong in Section 4.0, not in this index.
+    # Show only the count so the reader knows they exist without
+    # listing their titles in Section 3 (which would break the
+    # confirmed-only guarantee of that section).
+    if unvalidated:
+        rows.append(
+            '<tr><td colspan="3" class="muted" style="font-style:italic;padding:8px 14px">'
+            '+ %d unvalidated candidate(s) — see Section 4.0 for details'
+            '</td></tr>' % len(unvalidated))
+
+    if not rows:
+        return ""
+
+    return (
+        '<div class="findings-index-header">'
+        '<div>'
+        '<div class="findings-index-title">Security Findings (%d)</div>'
+        '<div class="findings-index-subtitle">Severity Distribution</div>'
+        '</div>'
+        '%s</div>'
+        '<table class="findings-index-table">'
+        '<thead><tr><th>Finding</th><th>Severity</th><th>Status</th></tr></thead>'
+        '<tbody>%s</tbody></table>' % (total + unval_total, dist_html, "".join(rows)))
+
+
 def render_finding(finding, index, section="3", validation_record=None,
                    revalidation_record=None, ctx=None):
     """One reference-style finding card.
@@ -964,10 +1271,11 @@ def render_finding(finding, index, section="3", validation_record=None,
       FINDING 4.1.N — UNVALIDATED — NOT CONFIRMED, with the claimed
       severity and an explicit why-not-validated block.
 
-    The card carries the reference layout: severity/CVSS/confidence/status
-    badges, a field table, description, screenshot figures, raw request and
-    response, numbered reproduction, an executable PoC, impact, detection,
-    remediation, retest and references.
+    The card carries the reference layout: title in the dark header,
+    a compact 8-cell metadata grid, description ("What this is —"),
+    screenshot figures, raw request and response, numbered reproduction
+    steps, an executable PoC, detection, suggested fix, retest and
+    references.
     """
     if RS is None:
         raise RuntimeError("report_sections.py is required to generate reports")
@@ -981,9 +1289,8 @@ def render_finding(finding, index, section="3", validation_record=None,
     cwe = RS.cwe_text(finding)
     cve = RS.cve_text(finding)
     endpoint = RS.endpoint_text(finding, target)
-    title_line = esc(title) + (f" ({esc(cve)})" if cve else "")
     impact = finding.get("impact") or (
-        "No impact statement was recorded for this finding by the "
+        "No description was recorded for this finding by the "
         "validating tool; treat it according to its severity rating.")
     recommendations = finding.get("recommendations") or (
         "Follow the remediation guidance for this vulnerability class "
@@ -999,14 +1306,18 @@ def render_finding(finding, index, section="3", validation_record=None,
     # promoted to Section 3 or the validated totals. Nothing is invented.
     poc_box = render_proof_poc_box(finding, vuln, request,
                                    unvalidated=(section == "4"))
+    sev_class = SEV_CLASS[sev]
+    validated = section != "4"
+    confidence = RS.confidence_text(finding, validated)
+    risk_type = RS.risk_type_for(finding)
+    fid = (ctx.get("find_id_by_vuln") or {}).get(vuln, "")
+
     if section == "4":
-        header = (f"FINDING 4.1.{index} — UNVALIDATED — NOT CONFIRMED")
+        header_label = (f"FINDING 4.1.{index} — UNVALIDATED — NOT CONFIRMED")
         severity_label = f"{sev.capitalize()} (claimed, not confirmed)"
-        # Explicit rows, always present: WHY it was not validated, HOW
-        # MANY attempts were made, and the full validation status line.
-        # verify_report.py checks for the error text, the attempts count
-        # and the payload inside Section 4.0 — they must be visible here,
-        # not only in findings.json / revalidation_queue.json.
+        status_label = "Unvalidated"
+        # Explicit validation rows — verify_report.py checks for the error
+        # text, the attempts count and the payload inside Section 4.0.
         attempts = finding.get("validation_attempts", 0)
         try:
             attempts = int(attempts)
@@ -1014,68 +1325,102 @@ def render_finding(finding, index, section="3", validation_record=None,
             attempts = 0
         why = (finding.get("validation_error") or "").strip() or (
             "No validation attempt recorded yet — no error recorded.")
-        validation_row = f"""
-                <tr>
-                    <th>Validation Status</th>
-                    <td>{esc(validation_status_text(finding))}</td>
-                </tr>
-                <tr>
-                    <th>Why Not Validated</th>
-                    <td>{esc(why)}</td>
-                </tr>
-                <tr>
-                    <th>Validation Attempts</th>
-                    <td>{attempts} validation attempt(s)</td>
-                </tr>{_validation_row(validation_record)}{_revalidation_row(revalidation_record)}"""
+        _s4_rvr_note = ""
+        if revalidation_record:
+            _s4_rvr_raw = _revalidation_row(revalidation_record)
+            if _s4_rvr_raw:
+                _s4_rvr_note = ("<br>" + _s4_rvr_raw
+                    .replace('<tr>', '').replace('</tr>', '')
+                    .replace('<th>', '<strong>').replace('</th>', '</strong>: ')
+                    .replace('<td>', '').replace('</td>', ''))
+        validation_block = f"""
+            <div class="note" style="margin:16px 0 20px">
+                <strong>UNVALIDATED — NOT CONFIRMED.</strong>
+                Validation status: {esc(validation_status_text(finding))}<br>
+                Why not validated: {esc(why)}<br>
+                {attempts} validation attempt(s){_validation_row(validation_record).replace('<tr>', '').replace('</tr>', '').replace('<th>', ' &mdash; ').replace('</th>', ': ').replace('<td>', '').replace('</td>', '') if validation_record else ""}{_s4_rvr_note}
+            </div>"""
     else:
-        header = f"FINDING 3.1.{index}"
+        header_label = f"FINDING 3.1.{index}"
         severity_label = sev.capitalize()
+        status_label = "Active"
         # Phase 5: validated findings show their Phase 4 validation
         # data (status / confidence / prove evidence) when the
-        # registry was supplied -- the report carries the
-        # validation story, not just the verdict. A6: plus the
-        # latest revalidation outcome, so a Resolved finding is
-        # not presented as still live.
-        validation_row = (_validation_row(validation_record)
-                          + _revalidation_row(revalidation_record))
-    validated = section != "4"
-    fid = (ctx.get("find_id_by_vuln") or {}).get(vuln, "")
-    fid_html = (f'<div class="finding-fid">{esc(fid)}</div>' if fid else "")
-    confidence = RS.confidence_text(finding, validated)
-    status_label = RS.status_text(validated)
+        # registry was supplied — A6: plus the latest revalidation
+        # outcome so a Resolved finding is not presented as still live.
+        _vr_text = ""
+        _rvr_text = ""
+        vr = _validation_row(validation_record)
+        rvr = _revalidation_row(revalidation_record)
+        if vr:
+            _vr_text = vr.replace('<tr>', '').replace('</tr>', '').replace(
+                '<th>', '').replace('</th>', ': ').replace('<td>', '').replace('</td>', '')
+        if rvr:
+            _rvr_text = rvr.replace('<tr>', '').replace('</tr>', '').replace(
+                '<th>', '').replace('</th>', ': ').replace('<td>', '').replace('</td>', '')
+        validation_block = ""
+        if _vr_text or _rvr_text:
+            validation_block = (
+                '<div class="note" style="margin:16px 0 20px">'
+                + esc((_vr_text + " " + _rvr_text).strip())
+                + '</div>')
+
+    title_in_header = esc(title) + (f" ({esc(cve)})" if cve else "")
+    fid_html = (f'<div class="finding-fid" style="margin-top:4px">{esc(fid)}</div>'
+                if fid else "")
     figures = RS.figures_for_finding(finding, ctx) if ctx else ""
-    sev_class = SEV_CLASS[sev]
+    payload_display = esc(finding.get("payload") or "Not recorded")
+
     return f"""
     <div class="finding-card" id="{esc(vuln)}">
         <div class="finding-head">
-            <div class="finding-num">{header}</div>
-            {fid_html}
+            <div class="finding-head-left">
+                <div class="finding-num">{header_label}</div>
+                <div class="finding-head-title">{title_in_header}</div>
+                {fid_html}
+            </div>
+            <span class="badge {sev_class}" style="flex-shrink:0;margin-top:2px;font-size:12px;padding:6px 14px">{esc(severity_label)}</span>
         </div>
         <div class="finding-body">
-            <h3 class="finding-title">{title_line}</h3>
-            <div class="badges">
-                <span class="badge {sev_class}">{esc(severity_label)}</span>
-                <span class="badge">CVSS {esc(cvss)}</span>
-                <span class="badge">Confidence {esc(confidence)}</span>
-                <span class="badge">{esc(status_label)}</span>
+            {validation_block}
+
+            <div class="finding-meta-grid">
+                <div class="meta-cell">
+                    <span class="meta-label">ID</span>
+                    <span class="meta-value meta-mono">{esc(vuln)}</span>
+                </div>
+                <div class="meta-cell">
+                    <span class="meta-label">Severity</span>
+                    <span class="meta-value {sev_class}">{esc(sev.upper())}</span>
+                </div>
+                <div class="meta-cell">
+                    <span class="meta-label">Risk Type</span>
+                    <span class="meta-value">{esc(risk_type)}</span>
+                </div>
+                <div class="meta-cell">
+                    <span class="meta-label">Risk Score</span>
+                    <span class="meta-value">{esc(cvss)}</span>
+                </div>
+                <div class="meta-cell">
+                    <span class="meta-label">Confidence</span>
+                    <span class="meta-value">{esc(confidence)}</span>
+                </div>
+                <div class="meta-cell">
+                    <span class="meta-label">Status</span>
+                    <span class="meta-value">{esc(status_label)}</span>
+                </div>
+                <div class="meta-cell">
+                    <span class="meta-label">Endpoint</span>
+                    <span class="meta-value meta-break">{esc(endpoint)}</span>
+                </div>
+                <div class="meta-cell">
+                    <span class="meta-label">CWE</span>
+                    <span class="meta-value">{esc(cwe)}</span>
+                </div>
             </div>
-            <table class="field-table">
-                <tr><th>Vulnerability ID</th><td>{esc(vuln)}</td></tr>
-                <tr><th>Affected asset</th><td>{esc(endpoint)}</td></tr>
-                <tr><th>Endpoint</th><td>{esc(endpoint)}</td></tr>
-                <tr><th>Affected Port</th><td>{esc(port_of(finding, target))}</td></tr>
-                <tr><th>Parameter</th><td>{esc(parameter)}</td></tr>
-                <tr><th>Prerequisite</th><td>{esc(RS.prereq_for(finding))}</td></tr>
-                <tr><th>Payload</th><td class="mono" style="word-break:break-all;">{esc(finding.get("payload") or "Not recorded")}</td></tr>
-                <tr><th>CWE ID</th><td>{esc(cwe)}</td></tr>
-                <tr><th>CVSS Base Score</th><td>{esc(cvss)}</td></tr>
-                <tr><th>Resources Affected</th><td>{esc(finding.get("resources_affected") or "N/A")}</td></tr>
-                <tr><th>Severity</th><td class="{sev_class}">{esc(severity_label)}</td></tr>
-                <tr><th>Confidence</th><td>{esc(confidence)}</td></tr>{validation_row}
-            </table>
 
             <h4>Description</h4>
-            <p>{esc(impact)}</p>
+            <p><strong>What this is —</strong> {esc(impact)}</p>
 
             {figures}
 
@@ -1086,13 +1431,10 @@ def render_finding(finding, index, section="3", validation_record=None,
             <h4>Reproduction &amp; proof of concept</h4>
             {poc_box}
 
-            <h4>Impact</h4>
-            <p>{esc(impact)}</p>
-
             <h4>Detection</h4>
             <p>{esc(RS.detection_for(finding))}</p>
 
-            <h4>Remediation</h4>
+            <h4>Suggested fix</h4>
             <p>{esc(recommendations)}</p>
 
             <h4>Retest</h4>
@@ -1322,7 +1664,7 @@ def sanitize_filename(target):
 
 def target_host(target):
     """Host part of a target, for matching findings recorded as a bare
-    IP ("203.0.113.30") or a URL ("http://203.0.113.10")."""
+    IP ("13.206.190.44") or a URL ("http://10.49.187.82")."""
     t = re.sub(r"^https?://", "", str(target or "")).strip().lower()
     return t.split("/")[0].split(":")[0]
 
@@ -1390,6 +1732,19 @@ def fix_sections_html(args, stage_state, findings, runs, target,
             parts.append("<p><strong>COUNTS DO NOT RECONCILE:</strong> %s. "
                          "Findings may be missing from the counts above.</p>"
                          % esc("; ".join(cnt["reasons"])))
+        _seen = {}
+        for _f in findings or []:
+            if not isinstance(_f, dict):
+                continue
+            _k = (str(_f.get("finding") or _f.get("title") or "").strip().lower(),
+                  str(_f.get("fingerprint") or ""))
+            _seen[_k] = _seen.get(_k, 0) + 1
+        _dups = sum(n - 1 for n in _seen.values() if n > 1)
+        if _dups:
+            parts.append("<p>Duplicate rows: %d extra row(s) share a title+fingerprint "
+                         "with another row (repeated tool runs). Every row is shown in "
+                         "Section 4.0; none is merged or dropped, so the counts above "
+                         "still reconcile.</p>" % _dups)
 
     # #25: per scope item, tested vs never evaluated.
     scope_items = _read_scope_items(pdir) or [target]
@@ -1561,6 +1916,28 @@ def main():
     def status_of(f):
         return str(f.get("poc_status", "")).strip().lower()
 
+    # Duplicate rows are reported, never merged: findings.json keeps every row
+    # and the count check (triage vs emitted) must still reconcile, so dropping a
+    # row here would look like a silent drop. Compute the statistic for the
+    # summary and carry on with the full list.
+    def _dup_key(f):
+        title = re.sub(r"\s+", " ", str(f.get("finding") or f.get("title") or "")).strip().lower()
+        fp = str(f.get("fingerprint") or "").strip()
+        if fp:
+            return ("fp", fp, title)
+        return ("row", title, str(f.get("target", "")), str(f.get("url", "")),
+                str(f.get("parameter", "")))
+
+    _groups = {}
+    for _f in findings:
+        _groups.setdefault(_dup_key(_f), []).append(_f)
+    _dup_groups = [v for v in _groups.values() if len(v) > 1]
+    dup_extra = sum(len(v) - 1 for v in _dup_groups)
+    if dup_extra:
+        print("duplicate rows detected: %d extra row(s) in %d group(s); every row "
+              "is reported, none merged or dropped" % (dup_extra, len(_dup_groups)),
+              file=sys.stderr)
+
     validated = [f for f in findings if status_of(f) == VALIDATED_STATUS]
     # Unvalidated candidates are NEVER deleted and NEVER silently dropped:
     # every one of them appears in full in Section 4.0.
@@ -1653,8 +2030,18 @@ def main():
         find_id_by_vuln[vuln_id(_f.get("target", ""), _f.get("finding", ""),
                                 _param)] = "FIND-%03d" % (_i + 1)
 
+    _cve_intel = None
+    try:
+        _slug = re.sub(r"[^a-z0-9]+", "_",
+                       (target or "").lower().split("//")[-1].split("/")[0])
+        _intel_path = Path(args.pipeline_dir) / "runs" / (
+            "cve-intel-%s.json" % _slug)
+        _cve_intel = json.loads(_intel_path.read_text(encoding="utf-8"))
+    except Exception:
+        _cve_intel = None
     ctx = {
         "target": target,
+        "cve_intel": _cve_intel,
         "date_long": date_long,
         "date_iso": date_iso,
         "report_version": args.report_version,
@@ -1680,15 +2067,54 @@ def main():
         "screenshots": {},
     }
     if args.screenshots and RS is not None:
-        _urls = [target] + [RS.endpoint_text(f, target) for f in validated]
+        # Capture EVERY page the findings walk through (validated + unvalidated),
+        # not just the target root and validated endpoints, and attach the stored
+        # session cookie so authenticated deep pages render instead of
+        # redirecting to the login page. The cookie is read here (same read-only
+        # helper the scanners use) and handed to the driver on stdin only.
+        _urls = [target]
+        for _f in list(validated) + list(unvalidated):
+            for _u in RS._step_urls(_f, target):
+                if _u not in _urls:
+                    _urls.append(_u)
+        _cookie_header, _cookie_origin = "", target
+        try:
+            import target_credentials as _tc   # same helper the scanners use
+            _h, _meta = _tc.auth_headers_for(target)
+            _cookie_header = _h.get("Cookie") or ""
+            if not _cookie_header:
+                # Try one sanctioned refresh so the capture is authenticated.
+                _roles = list((_tc.load_target_credentials(target).get(
+                    "app_accounts") or {}).keys())
+                _role = "ADMIN" if "ADMIN" in _roles else (_roles[0] if _roles else "")
+                if _role:
+                    _fh, _status, _ev = _tc.ensure_session(target, _role)
+                    _cookie_header = _fh.get("Cookie") or ""
+        except Exception as _cap_exc:
+            if _degraded is not None:
+                _degraded.note("generate_report capture-auth", _cap_exc)
+            _cookie_header = ""
         ctx["screenshots"] = RS.capture_screenshots(
             _urls, out_dir / "assets" / sanitize_filename(target),
-            timeout=args.screenshot_timeout)
+            timeout=args.screenshot_timeout,
+            cookie_header=_cookie_header, cookie_origin=_cookie_origin)
+        ctx["screenshots_authenticated"] = bool(_cookie_header)
+        # A silent empty capture looks like "no figures needed". Say why: a 401
+        # gate (basic auth / bearer) makes headless Chrome fail the load, so the
+        # report must state that the screenshots are missing and why.
+        if not ctx["screenshots"]:
+            print("screenshots requested but none captured (%d URL(s) tried); "
+                  "headless Chrome failed to load -- usually an auth gate or a "
+                  "blocked client" % len([u for u in _urls if u]),
+                  file=sys.stderr)
 
     # Figures 1–2 are the architecture and the risk matrix; finding
     # screenshots continue the sequence.
     architecture_html = RS.architecture(ctx) if RS else ""
     risk_overview_html = RS.risk_overview(ctx) if RS else ""
+
+    findings_index_html = render_findings_index(validated, unvalidated, ctx)
+    findings_charts_html = render_findings_charts(validated)
 
     findings_html = "\n".join(
         render_finding(f, i + 1,
@@ -1760,6 +2186,8 @@ def main():
         TARGET=esc(target),
         ASSESSMENT_DATE=esc(date_long),
         TOOLS_ROWS=render_tools_rows(validated, runs),
+        FINDINGS_CHARTS_HTML=findings_charts_html,
+        FINDINGS_INDEX_HTML=findings_index_html,
         FINDINGS_HTML=findings_html,
         COVERAGE_HTML=coverage_html(stage_state),
         FIX_SECTIONS_HTML=fix_sections_html(args, stage_state, findings,
@@ -1828,6 +2256,7 @@ def main():
         "target": target, "report_date": date_iso,
         "validated": total, "unvalidated": len(unvalidated),
         "unrecognised": len(unrecognised),
+        "duplicates": {"extra_rows": dup_extra, "groups": len(_dup_groups)},
         "false_positive_human_reviewed": len(false_positives),
         "revalidation": _reval_counts,
         "counts": {"critical": crit, "high": high, "medium": med,

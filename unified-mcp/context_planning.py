@@ -83,6 +83,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 import target_credentials as _creds
+import site_fingerprint as _sf
+import surface_catalog as _sc
 
 # Same rule as server.py / target_credentials.py: PIPELINE_DIR comes
 # from the environment when the tests set it, else the real verdict
@@ -822,8 +824,8 @@ def suggested_domains(pipeline_dir, target: str):
     classified = load_scope_classification(pipeline_dir, target) or {}
 
     def _norm(h):
-        # Classification keys are dotted (203.0.113.30); auth
-        # discovery keys are sanitized (203_0_113_30). Compare both
+        # Classification keys are dotted (13.206.190.44); auth
+        # discovery keys are sanitized (13_206_190_44). Compare both
         # in one form so an already-classified host is never suggested.
         return str(h).strip().lower().replace(".", "_")
 
@@ -1155,63 +1157,209 @@ def verified_domain_check_scope(pipeline_dir, file_targets, url: str,
 # existing stage tools. Guided tasks (dynamic, app-specific) come
 # after, from the context graph.
 MANAGED_RISK_TYPES = [
-    ("sqli", "SQL injection", "sqlmap",
+    # --- Web injection / input attacks ---
+    ("sqli",            "SQL injection",                   "sqlmap",
      "Test injectable parameters with sqlmap (time/boolean/error "
-     "based); confirm with a deterministic PoC, never a scanner "
-     "claim alone."),
-    ("xss", "Cross-site scripting", "dalfox",
-     "Test reflected/stored/DOM XSS with dalfox on every injectable "
-     "parameter and header."),
-    ("idor", "Insecure direct object reference", "deterministic_probe",
-     "Test object references (ids in paths/params) across roles -- a "
-     "low-priv credential must not reach another user's object."),
-    ("ssrf", "Server-side request forgery", "deterministic_probe",
-     "Test URL-fetching parameters against internal/metadata targets; "
-     "confirm with an out-of-band / collaborator signal where the "
-     "class admits it."),
-    ("jwt", "JWT / session token flaws", "deterministic_probe",
-     "Test token validation: none-alg, weak secret, alg confusion, "
-     "missing expiry, role tampering."),
-    ("ssti", "Server-side template injection", "dalfox",
-     "Test template injection in rendered fields with dalfox / "
-     "targeted probes; confirm with a benign marker, never a "
-     "destructive payload."),
-    ("xxe", "XML external entity", "deterministic_probe",
+     "based); confirm with a deterministic PoC, never a scanner claim alone."),
+    ("xss",             "Cross-site scripting",            "dalfox",
+     "Test reflected/stored XSS with dalfox on every injectable parameter "
+     "and header."),
+    ("ssti",            "Server-side template injection",  "dalfox",
+     "Test template injection in rendered fields; confirm with a benign "
+     "marker, never a destructive payload."),
+    ("xxe",             "XML external entity",             "deterministic_probe",
      "Test XML parsers with a benign external-entity probe; confirm "
      "out-of-band, never exfiltrate real data."),
-    ("auth", "Authentication / authorization", "auth_verify",
-     "Re-verify auth per role (auth_verify + low-priv vs admin "
-     "probes); test broken access control on every protected route."),
-    ("business-logic", "Business-logic abuse", "pentagi_sweep",
-     "Console-driven: walk the app's real workflows (purchase, "
-     "transfer, state changes) and test each step's assumptions -- "
-     "price, quantity, order, and role checks."),
+    ("lfi",             "Local file inclusion",            "ffuf",
+     "Fuzz path/query parameters with LFI wordlists (/etc/passwd, "
+     "../../../ traversal chains); confirm with a benign read."),
+    ("path-traversal",  "Path traversal",                  "ffuf",
+     "Test file-serving endpoints and upload paths for directory traversal; "
+     "confirm with a known-safe read, never destructive."),
+    ("nosqli",          "NoSQL injection",                 "nuclei",
+     "Test API and form parameters for NoSQL injection (MongoDB, "
+     "CouchDB operator injection); confirm with a benign payload."),
+    ("header-injection","HTTP header injection",           "deterministic_probe",
+     "Test Host, X-Forwarded-For, X-Forwarded-Host and similar headers "
+     "for response-splitting and cache-poisoning vectors."),
+
+    # --- Access / auth attacks ---
+    ("auth",            "Authentication / authorization",  "auth_verify",
+     "Re-verify auth per role (auth_verify + low-priv vs admin probes); "
+     "test broken access control on every protected route."),
+    ("idor",            "Insecure direct object reference","deterministic_probe",
+     "Test object references (ids in paths/params) across roles -- a "
+     "low-priv credential must not reach another user's object."),
+    ("jwt",             "JWT / session token flaws",       "deterministic_probe",
+     "Test token validation: none-alg, weak secret, alg confusion, "
+     "missing expiry, role tampering."),
+    ("csrf",            "Cross-site request forgery",      "deterministic_probe",
+     "Test state-changing forms for missing CSRF tokens; confirm that "
+     "a cross-origin request is rejected without the token."),
+    ("cors",            "CORS misconfiguration",           "deterministic_probe",
+     "Test CORS origin reflection, null-origin acceptance, and "
+     "credentials=true on permissive origins."),
+    ("account-enum",    "Account enumeration",             "deterministic_probe",
+     "Test login/forgot-password endpoints for distinguishable responses "
+     "that reveal valid usernames or emails."),
+    ("oauth-misconfig", "OAuth / OIDC misconfiguration",   "deterministic_probe",
+     "Test redirect_uri validation, state parameter CSRF, implicit flow "
+     "token leakage, and scope escalation."),
+
+    # --- Server-side / infra attacks ---
+    ("ssrf",            "Server-side request forgery",     "deterministic_probe",
+     "Test URL-fetching parameters against internal/metadata targets; "
+     "confirm with an out-of-band signal where the class admits it."),
+    ("rce",             "Remote code execution",           "nuclei",
+     "Run nuclei RCE templates; test command-injection parameters "
+     "identified by GATE 0; confirm with a benign out-of-band probe, "
+     "never execute destructive commands."),
+    ("deserial",        "Deserialization",                 "nuclei",
+     "Test Java/PHP/Python deserialization endpoints with ysoserial / "
+     "nuclei gadget-chain templates; confirm with a benign SSRF-style "
+     "callback, never destructive."),
+    ("file-upload",     "Unrestricted file upload",        "nuclei",
+     "Test upload endpoints: bypass extension/MIME checks, attempt "
+     "webshell upload to a non-executable path, confirm execution "
+     "risk without leaving files on server."),
+    ("cache-poison",    "Web cache poisoning",             "nuclei",
+     "Test unkeyed header injection into cacheable responses "
+     "(Host, X-Forwarded-Host, X-Original-URL)."),
+    ("api-abuse",       "API abuse / mass assignment",     "httpx",
+     "Test REST endpoints for mass assignment, over-posting, verb "
+     "tampering, and rate-limit bypass."),
+
+    # --- Privilege escalation / post-exploitation ---
+    ("privesc",         "Privilege escalation",            "pentagi_sweep",
+     "Conditional: only after a confirmed shell foothold. PentAGI "
+     "reasons about SUID, sudo misconfigs, writable paths, cron, "
+     "kernel version and chains to root."),
+
+    # --- Misconfiguration / exposure ---
+    ("sec-headers",     "Missing security headers",        "deterministic_probe",
+     "Check for missing CSP, HSTS, X-Frame-Options, X-Content-Type, "
+     "Referrer-Policy, Permissions-Policy on all responses."),
+    ("open-redirect",   "Open redirect",                   "deterministic_probe",
+     "Test redirect parameters (?next=, ?url=, ?return=) for "
+     "unvalidated redirect to external origins."),
+    ("secrets",         "Secrets / file exposure",         "nuclei",
+     "Run nuclei file-exposure templates: .git, .env, backup files, "
+     "phpinfo, DS_Store, AWS credential paths."),
+    ("dir-enum",        "Directory / file enumeration",    "gobuster",
+     "Enumerate hidden paths, admin panels, backup files, and config "
+     "endpoints with gobuster common + raft wordlists."),
+    ("default-creds",   "Default credentials",             "nuclei",
+     "Run nuclei default-credentials templates against admin panels, "
+     "login endpoints, and exposed services."),
+    ("crypto-exposure", "Cryptographic / TLS exposure",    "deterministic_probe",
+     "Check TLS configuration (weak ciphers, expired cert, HTTP "
+     "downgrade), cleartext auth, and sensitive data in transit."),
+
+    # --- Browser / client-side ---
+    ("dom-xss",         "DOM-based XSS",                   "pentagi_sweep",
+     "Test client-side sinks (innerHTML, document.write, eval) with "
+     "injected payloads in URL fragments and postMessage channels."),
+    ("websocket",       "WebSocket injection",             "pentagi_sweep",
+     "Test WebSocket message injection, cross-origin WebSocket "
+     "hijacking, and authentication bypass."),
+    ("prototype-pollution", "Prototype pollution",         "pentagi_sweep",
+     "Inject __proto__ / constructor payloads in query params and POST "
+     "bodies; confirm via observable property on the response object."),
+
+    # --- Complex / AI-driven ---
+    ("business-logic",  "Business-logic abuse",            "pentagi_sweep",
+     "Console-driven: walk real workflows (purchase, transfer, state "
+     "changes) and test each step's assumptions -- price, quantity, "
+     "order, and role checks."),
+    ("graphql",         "GraphQL abuse",                   "nuclei",
+     "Test GraphQL endpoints for introspection, batching attacks, "
+     "field-level auth bypass, and deeply nested query DoS (depth "
+     "limit only -- no volumetric queries)."),
 ]
-
-
-def managed_task_set():
-    """The static managed task set (fresh copy each call). Each task
-    carries its R10 per-worker timeout (seconds) -- a worker that
-    exceeds it is marked timed-out (terminal), never silently left
-    running. The timeout map mirrors discovery_validation's
-    TASK_TIMEOUTS by design (plan tasks vs prove execution); keep
-    the values in sync."""
-    return [{"id": "managed-%s" % rid, "risk_type": rid,
-             "title": title, "tool": tool,
-             "description": desc, "status": "pending",
-             "kind": "managed",
-             "timeout_seconds": TASK_TIMEOUTS.get(rid,
-                                                 TASK_TIMEOUT_DEFAULT)}
-            for rid, title, tool, desc in MANAGED_RISK_TYPES]
 
 
 # R10 (Phase 4): per-worker (per-risk-type) timeouts, seconds.
 # Mirrors discovery_validation.TASK_TIMEOUTS by design.
 TASK_TIMEOUTS = {
-    "sqli": 1800, "xss": 1200, "idor": 900, "ssrf": 900, "jwt": 600,
-    "ssti": 1200, "xxe": 900, "auth": 900, "business-logic": 900,
+    # Web injection
+    "sqli": 1800, "xss": 1200, "ssti": 1200, "xxe": 900,
+    "lfi": 1200, "path-traversal": 900, "nosqli": 900,
+    "header-injection": 600,
+    # Access / auth
+    "auth": 900, "idor": 900, "jwt": 600, "csrf": 600,
+    "cors": 600, "account-enum": 600, "oauth-misconfig": 900,
+    # Server-side / infra
+    "ssrf": 900, "rce": 1800, "deserial": 1800,
+    "file-upload": 1200, "cache-poison": 900, "api-abuse": 900,
+    # Privesc (long — PentAGI reasons about full system state)
+    "privesc": 3600,
+    # Misconfiguration / exposure
+    "sec-headers": 300, "open-redirect": 600, "secrets": 1800,
+    "dir-enum": 2700, "default-creds": 1800, "crypto-exposure": 300,
+    # Browser / client-side (ARTEX — budget more time)
+    "dom-xss": 1800, "websocket": 1200, "prototype-pollution": 1200,
+    # Complex / AI-driven
+    "business-logic": 900, "graphql": 1200,
 }
 TASK_TIMEOUT_DEFAULT = 900
+
+# Full list of risk type ids for quick membership checks
+_ALL_RISK_IDS = frozenset(rid for rid, *_ in MANAGED_RISK_TYPES)
+
+
+def managed_task_set(fp=None):
+    """Return managed tasks filtered by app type when a fingerprint is given.
+
+    Without a fingerprint every task is included (safe fallback for callers
+    that have not run GATE 0 yet).  With a fingerprint the set is filtered
+    to the app type's default_tasks list from APP_TYPE_PROFILES, so a PHP
+    app does not get SPA-only tasks and vice versa.  Tasks in the
+    fingerprint's new surface fields (graphql_endpoints, deserial_indicators,
+    rce_param_hints) are always included regardless of app type — they were
+    detected and must be tested.
+
+    Each task carries its R10 per-worker timeout (seconds) — a worker that
+    exceeds it is marked timed-out (terminal), never silently left running.
+    The timeout map mirrors discovery_validation.TASK_TIMEOUTS by design;
+    keep the values in sync.
+    """
+    # Determine which task ids to include
+    if fp is not None:
+        app_type = fp.get("app_type", "generic")
+        profile = _sf.APP_TYPE_PROFILES.get(
+            app_type, _sf.APP_TYPE_PROFILES["generic"])
+        allowed = set(profile.get("default_tasks") or [])
+
+        # Always add tasks for surfaces that GATE 0 explicitly detected
+        surfaces = fp.get("surfaces") or {}
+        if surfaces.get("graphql_endpoints"):
+            allowed.add("graphql")
+        if surfaces.get("deserial_indicators"):
+            allowed.add("deserial")
+        if surfaces.get("rce_param_hints"):
+            allowed.add("rce")
+        if surfaces.get("file_upload"):
+            allowed.add("file-upload")
+        if surfaces.get("xml_endpoints"):
+            allowed.add("xxe")
+        if surfaces.get("login_endpoints"):
+            allowed.update({"auth", "account-enum", "default-creds"})
+        if surfaces.get("api_endpoints"):
+            allowed.update({"cors", "api-abuse", "nosqli"})
+
+        # Keep only ids that exist in MANAGED_RISK_TYPES
+        allowed &= _ALL_RISK_IDS
+    else:
+        # No fingerprint — include everything so callers never get an empty set
+        allowed = _ALL_RISK_IDS
+
+    return [{"id": "managed-%s" % rid, "risk_type": rid,
+             "title": title, "tool": tool,
+             "description": desc, "status": "pending",
+             "kind": "managed",
+             "timeout_seconds": TASK_TIMEOUTS.get(rid, TASK_TIMEOUT_DEFAULT)}
+            for rid, title, tool, desc in MANAGED_RISK_TYPES
+            if rid in allowed]
 
 
 def plan_path(pipeline_dir, target: str) -> Path:
@@ -1331,19 +1479,44 @@ def _derive_guided(graph, findings, validated, notes):
 
 def generate_plan(pipeline_dir, target: str,
                   playbook: str = "verdict-standard"):
-    """Generate the contextual test plan from the context graph +
-    threat model + discovered endpoints + validated findings.
+    """Generate the contextual test plan from the site fingerprint +
+    context graph + threat model + discovered endpoints + validated findings.
 
-    Guided tasks are DERIVED, not invented: (a) unexplored resources
-    -- live endpoints grouped by first path segment with no finding
-    linked yet; (b) vulnerability chains -- a validated (then
-    unvalidated) finding linked to a critical asset on the same host,
-    via endpoints sharing the path. The console (PentAGI) refines and
-    executes the plan; the MCP stores it and validates guided-task
-    references. Without a context graph the plan is managed-tasks
-    only, with a note saying guided tasks cannot be derived yet.
+    Brain-driven adaptive model (2026-12-03):
+      * Loads the GATE 0 site fingerprint (site_fingerprint.py) first.
+      * If fingerprint says no attack surface exists → returns an abort
+        plan with the reason; no tasks are generated.
+      * Managed tasks are enriched with concrete mcp_tool, surfaces, and
+        skip_reason from the fingerprint (factual, never invented).
+      * Tool recommendations from the fingerprint are attached to the plan
+        so the brain knows exactly which tools to run and why.
+      * Maintenance tools (prune_build_cache, disk_status) are hard-excluded
+        from managed tasks at this level — not a convention, enforced in code.
+      * Guided tasks are DERIVED, not invented: (a) unexplored resources;
+        (b) vulnerability chains from the context graph.
+      * Without a context graph, guided tasks are skipped (not an error).
     """
     pipeline_dir = Path(pipeline_dir)
+
+    # --- GATE 0: load site fingerprint ---
+    fp = _sf.load_fingerprint(pipeline_dir, target)
+    fingerprint_summary = None
+    tool_recommendations = []
+    if fp is not None:
+        fingerprint_summary = {
+            "built_at": fp.get("built_at"),
+            "app_type": fp.get("app_type"),
+            "tech_stack": fp.get("tech_stack", []),
+            "waf_detected": (fp.get("waf") or {}).get("detected", False),
+            "depth_tier": fp.get("depth_tier"),
+            "has_attack_surface": fp.get("has_attack_surface", True),
+        }
+        tool_recommendations = fp.get("tool_recommendations", [])
+
+        # Abort condition: no attack surface found
+        if not fp.get("has_attack_surface", True):
+            return _sf.abort_plan(target, fp)
+
     graph = load_context_graph(pipeline_dir, target)
     model = load_threat_model(pipeline_dir, target)
     prev = load_plan(pipeline_dir, target)
@@ -1363,6 +1536,123 @@ def generate_plan(pipeline_dir, target: str,
             notes.append("no guided tasks derived: every live endpoint "
                          "already has a finding linked, or there are no "
                          "critical assets and no findings to chain.")
+
+    # Build and enrich managed tasks — pass fp so the set is filtered
+    # to this app type's default tasks + any surfaces GATE 0 detected.
+    tasks = managed_task_set(fp)
+    if fp is not None:
+        tasks = _sf.enrich_managed_tasks(tasks, fp)
+        # Note tasks that will be skipped
+        skipped = [t["id"] for t in tasks if t.get("skip_reason")]
+        if skipped:
+            notes.append("tasks with no surface detected (re-evaluate "
+                         "after recon): %s" % ", ".join(skipped))
+
+    # 2026-12-06 DEPTH: attach the actually-discovered surface (crawl + Deep Eye
+    # + surface catalog) and the concrete cross-user ID set to the tasks that
+    # need them, so whichever executor runs works the REAL endpoints
+    # (/accounts/1, doc_001..., /profile/update) instead of staying on the login
+    # page (FORENSICS-2026-12-05-HUMANBANK). Factual only: paths/ids come from
+    # what was crawled, never invented.
+    try:
+        smap = _sc.build_surface_map(pipeline_dir, target)
+    except Exception as _smap_exc:
+        smap = {}
+        _degraded.note("context_planning surface map", _smap_exc)
+    _eps = smap.get("endpoints") or []
+    _ids = smap.get("id_patterns") or {}
+    if _eps:
+        # Concrete cross-user IDOR targets: the REAL per-id endpoint paths that
+        # were crawled (e.g. /accounts/1, /docs/download/doc_001.pdf) -- taken
+        # verbatim from the discovered surface so an executor can request each
+        # one directly. Never reconstructed from id fragments (which would give
+        # a wrong path like /doc/doc_001.pdf).
+        # §3.1–3.2: also include paths with UUID path segments and paths where
+        # the surface catalog recorded ID-like query params (user_id, account_id,
+        # etc.). Cap raised 24→48 to support exhaustive enumeration (brief §3.4).
+        _qip = smap.get("query_id_params") or {}
+        _idor_targets = list(dict.fromkeys(
+            [e for e in _eps
+             if re.search(r"/\d+(/|$)|_\d{2,}\.|"
+                          r"/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-"
+                          r"[0-9a-f]{4}-[0-9a-f]{12}(/|$)", e, re.I)]
+            + list(_qip.keys())
+        ))[:48]
+        for _t in tasks:
+            if _t.get("skip_reason"):
+                continue
+            _rid = _t.get("risk_type")
+            if _rid in ("idor", "auth", "api-abuse", "business-logic"):
+                # IDOR/auth tasks get the ID set + the resource paths.
+                _seed = list(dict.fromkeys((_t.get("surfaces") or [])
+                                           + _idor_targets
+                                           + [e for e in _eps
+                                              if "account" in e or "doc" in e
+                                              or "profile" in e
+                                              or "ticket" in e]))[:20]
+                _t["surfaces"] = _seed
+                _t["discovered_ids"] = _ids
+            elif _rid in ("xss", "sqli", "ssti", "lfi", "path-traversal",
+                          "file-upload", "xxe", "nosqli"):
+                # Injection/upload tasks get the crawled form/endpoint list.
+                _seed = list(dict.fromkeys((_t.get("surfaces") or [])
+                                           + _eps))[:20]
+                _t["surfaces"] = _seed
+        # A dedicated cross-user IDOR guided task with CONCRETE refs (the real
+        # /accounts/N and doc_NNN URLs), so the executor is told exactly which
+        # object references to swap across roles -- the highest-value gap the
+        # HumanBank run left untouched.
+        if _idor_targets:
+            _base = target.rstrip("/")
+            guided = list(guided)
+            guided.insert(0, {
+                "id": "guided-cross-user-idor",
+                "kind": "custom",
+                "title": "Exhaustive cross-user IDOR on %d discovered object id(s)"
+                         % len(_idor_targets),
+                "description": (
+                    "§3 IDOR enumeration (testing improvement brief): test EVERY "
+                    "endpoint below — do NOT stop after the first hit. "
+                    "For each endpoint: (1) request it as User A (owner) and record "
+                    "the response; (2) request it as User B (non-owner) and compare. "
+                    "A 200 with foreign data = validated IDOR. "
+                    "Also test horizontal (same role, different user) AND vertical "
+                    "(lower role, higher-privilege object). "
+                    "Also test UI forms AND API endpoints for the same operation. "
+                    "Query-param endpoints (%s): test with a foreign ID in the param. "
+                    "Coverage rule: every endpoint must be tested and marked "
+                    "tested/vulnerable/not-vulnerable — a single class finding "
+                    "does NOT satisfy the full matrix. "
+                    "Endpoints: %s"
+                    % (", ".join(list(_qip.keys())[:5]) or "none found",
+                       ", ".join(_idor_targets[:48]))),
+                "mcp_tool": "deterministic_probe",
+                "execution_mode": "sequential",
+                "multi_user_required": True,
+                "coverage_requirements": {
+                    "must_test_all_endpoints": True,
+                    "endpoint_count": len(_idor_targets),
+                    "test_both_ui_and_api": True,
+                    "roles_required": ["owner", "non-owner"],
+                },
+                "refs": {"endpoints": [_base + p for p in _idor_targets[:48]],
+                         "findings": [], "assets": []},
+                "status": "proposed",
+                "timeout_seconds": 1800,
+                "source": "discovered-surface-idor"})
+        # Record the discovered surface on the plan so the console + tools see
+        # exactly what was mapped.
+        notes.append("discovered surface: %d endpoint(s), %d id group(s) "
+                     "(%s) -- attached to the IDOR/injection tasks"
+                     % (len(_eps), len(_ids),
+                        ", ".join(sorted(_ids.keys()))[:120] or "none"))
+
+
+    if fp is None:
+        notes.append("no site fingerprint found -- run site_fingerprint "
+                     "(GATE 0) first for tool-specific surface mapping. "
+                     "Managed tasks use defaults without surface targeting.")
+
     cls = load_scope_classification(pipeline_dir, target)
     plan = {
         "version": version, "target": target,
@@ -1377,7 +1667,9 @@ def generate_plan(pipeline_dir, target: str,
             {d: e["classification"]
              for d, e in (cls or {}).get("domains", {}).items()}
             if cls else "not-established"),
-        "managed_tasks": managed_task_set(),
+        "fingerprint_summary": fingerprint_summary,
+        "tool_recommendations": tool_recommendations,
+        "managed_tasks": tasks,
         "guided_tasks": guided,
         "notes": notes,
     }
@@ -1609,7 +1901,7 @@ EXPECTED_TOOLS = [
     "record_session_event",
     # Phase 4 (Discovery + validation smarts):
     "audit_finding", "debate_finding", "prove_finding",
-    "validate_finding", "get_evidence_package", "dedup_findings",
+    "validate_finding", "deepeye_corroborate", "deepeye_corroborate_batch", "get_evidence_package", "dedup_findings",
     "record_personalization", "build_attack_paths",
     "prioritize_findings", "mint_collaborator_token",
     "collaborator_callbacks", "pause_run", "resume_run",

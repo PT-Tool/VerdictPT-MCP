@@ -103,7 +103,15 @@ if [ -d "$TOOLS/pentagi/.git" ]; then
   overlay "$OVERLAYS/pentagi/claude-session-sync.sh" "$TOOLS/pentagi/claude-session-sync.sh"
   overlay "$OVERLAYS/pentagi/Dockerfile" "$TOOLS/pentagi-claude/Dockerfile"
   overlay "$OVERLAYS/pentagi/claude-wrapper.sh" "$TOOLS/pentagi-claude/claude-wrapper.sh"
+  overlay "$OVERLAYS/pentagi/console-wrapper.sh" "$TOOLS/pentagi-claude/console-wrapper.sh"
+  overlay "$OVERLAYS/pentagi/opencode-wrapper.sh" "$TOOLS/pentagi-claude/opencode-wrapper.sh"
+  overlay "$OVERLAYS/pentagi/opencode.json" "$TOOLS/pentagi-claude/opencode.json"
+  overlay "$OVERLAYS/pentagi/console-cli.mjs" "$TOOLS/pentagi-claude/console-cli.mjs"
+  overlay "$OVERLAYS/pentagi/docker-compose.override.yml" "$TOOLS/pentagi/docker-compose.override.yml"
 fi
+# The console shim is host-wide state for Strix/Shannon/PentAGI, not a repo overlay.
+sh "$INSTALL/console-shim.sh" >/dev/null 2>&1 && ok "console shim present" \
+  || warn "console shim" "run: sh install/console-shim.sh"
 if [ -d "$TOOLS/shannon/.git" ]; then
   apply_patch shannon shannon-call-sites.patch
   base_present "$BASE/shannon/apps/worker/src/ai/claude/claude-executor.ts" shannon-executor-base \
@@ -127,10 +135,12 @@ if [ "$MODE" = "--apply" ]; then
   # The derived image copies the Claude Code binary of this machine. The official installer puts it in
   # ~/.local/share/claude/versions; an npm-only install does not, and then this build cannot run.
   CLAUDE_VERS="$HOME/.local/share/claude/versions"
-  if docker image inspect pentagi-claude:local >/dev/null 2>&1; then ok "PentAGI Claude image present"
-  elif [ ! -d "$CLAUDE_VERS" ]; then bad "PentAGI Claude image" "no Claude Code binary folder at $CLAUDE_VERS: install Claude Code with the official installer, then run setup again"
-  elif docker build -q -t pentagi-claude:local --build-context claudebin="$CLAUDE_VERS" "$TOOLS/pentagi-claude" >/dev/null 2>&1; then ok "PentAGI Claude image built"
-  else bad "PentAGI Claude image" "docker build -t pentagi-claude:local --build-context claudebin=$CLAUDE_VERS $TOOLS/pentagi-claude"; fi
+  CONSOLE_BIN="$HOME/.opencode/bin"
+  if docker image inspect pentagi-claude:local >/dev/null 2>&1; then ok "PentAGI console image present"
+  elif [ ! -d "$CLAUDE_VERS" ]; then bad "PentAGI console image" "no Claude Code binary folder at $CLAUDE_VERS: install Claude Code with the official installer, then run setup again"
+  elif [ ! -x "$CONSOLE_BIN/opencode" ]; then bad "PentAGI console image" "no OpenCode binary at $CONSOLE_BIN/opencode: install OpenCode, then run setup again"
+  elif docker build -q -t pentagi-claude:local --build-context claudebin="$CLAUDE_VERS" --build-context consolebin="$CONSOLE_BIN" "$TOOLS/pentagi-claude" >/dev/null 2>&1; then ok "PentAGI console image built"
+  else bad "PentAGI console image" "docker build -t pentagi-claude:local --build-context claudebin=$CLAUDE_VERS --build-context consolebin=$CONSOLE_BIN $TOOLS/pentagi-claude"; fi
   # Shannon: install and build the worker under Node 22.
   if [ -d "$TOOLS/shannon" ] && [ -x "$NODE22/node" ]; then
     (cd "$TOOLS/shannon" && PATH="$NODE22:$PATH" npx --yes pnpm@10.33.0 install --frozen-lockfile >/dev/null 2>&1) \

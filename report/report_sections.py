@@ -16,10 +16,13 @@ from __future__ import annotations
 
 import base64
 import html
+import json
 import shutil
 import subprocess
 from datetime import date
 from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
 
 SEVERITY_ORDER = ["critical", "high", "medium", "low", "info", "unknown"]
 SEV_RANK = {s: i for i, s in enumerate(SEVERITY_ORDER)}
@@ -101,6 +104,36 @@ def cwe_text(finding) -> str:
 
 def cve_text(finding) -> str:
     return str(finding.get("cve") or "")
+
+
+def risk_type_for(finding) -> str:
+    blob = " ".join(str(finding.get(k, "")) for k in
+                    ("category", "finding", "tool", "stage")).lower()
+    if any(w in blob for w in ("privilege", "escalat")):
+        return "Privilege Escalation"
+    if any(w in blob for w in ("sql", "sqli", "inject")):
+        return "Injection"
+    if any(w in blob for w in ("xss", "cross-site scripting", "script inject")):
+        return "Cross-site Scripting"
+    if any(w in blob for w in ("ssrf", "server-side request")):
+        return "Server-Side Request Forgery"
+    if any(w in blob for w in ("idor", "access control", "authz", "authoriz")):
+        return "Broken Access Control"
+    if any(w in blob for w in ("auth", "credential", "password", "session", "login", "bypass")):
+        return "Authentication Bypass"
+    if any(w in blob for w in ("disclosure", "exposure", "information", "leak", "sensitive")):
+        return "Information Disclosure"
+    if any(w in blob for w in ("upload", "file inclusion", "path traversal", "traversal", "lfi", "rfi")):
+        return "File Handling"
+    if any(w in blob for w in ("rce", "remote code", "command exec", "code exec")):
+        return "Remote Code Execution"
+    if any(w in blob for w in ("csrf", "forgery")):
+        return "Cross-site Request Forgery"
+    if any(w in blob for w in ("header", "tls", "cors", "hsts", "config", "misconfigur")):
+        return "Security Misconfiguration"
+    if any(w in blob for w in ("dos", "denial", "flood", "rate limit")):
+        return "Denial of Service"
+    return "Security Vulnerability"
 
 
 def owner_for(finding) -> str:
@@ -223,23 +256,81 @@ def _chrome_binary() -> str:
     return ""
 
 
+def _node_binary() -> str:
+    return shutil.which("node") or ""
+
+
 def capture_screenshots(urls, assets_dir: Path, timeout: int = 45,
-                        limit: int = 8) -> dict:
+                        limit: int = 40, cookie_header: str = "",
+                        cookie_origin: str = "") -> dict:
     """Capture a headless-Chrome screenshot per URL. Read-only GETs to
-    in-scope URLs. Returns {url: Path}; silently skips on any failure.
-    Bounded by `limit` URLs so the report step cannot run unbounded."""
+    in-scope URLs. Returns {url: Path}; skips a URL on failure.
+
+    2026-12-06: driven by report/capture_screenshots.mjs over the DevTools
+    protocol so the stored session cookie can be attached (authenticated deep
+    pages render instead of redirecting to the login page) and JS alert()
+    dialogs are auto-dismissed (a stored-XSS dialog otherwise freezes the
+    renderer and capture hangs). The cookie is passed on STDIN as JSON -- never
+    in argv and never logged. Falls back to the plain Chrome CLI when node or
+    the driver is unavailable (unauthenticated, no dialog handling)."""
     assets_dir = Path(assets_dir)
-    binary = _chrome_binary()
     result = {}
-    if not binary:
+    clean_urls = []
+    seen = set()
+    for u in urls:
+        if not u:
+            continue
+        u = str(u)
+        if not u.startswith(("http://", "https://")) or u in seen:
+            continue
+        seen.add(u)
+        clean_urls.append(u)
+        if len(clean_urls) >= limit:
+            break
+    if not clean_urls:
         return result
     assets_dir.mkdir(parents=True, exist_ok=True)
-    seen = set()
-    for i, url in enumerate([u for u in urls if u][:limit]):
-        url = str(url)
-        if not url.startswith(("http://", "https://")) or url in seen:
-            continue
-        seen.add(url)
+
+    driver = HERE / "capture_screenshots.mjs"
+    node = _node_binary()
+    if node and driver.exists():
+        job = {
+            "urls": clean_urls,
+            "out_dir": str(assets_dir),
+            "timeout_ms": max(5000, int(timeout) * 1000),
+            "max_height": 6000,
+            "max_pages": limit,
+            "concurrency": 3,
+        }
+        if cookie_header:
+            job["cookie_header"] = cookie_header
+            job["cookie_origin"] = cookie_origin or clean_urls[0]
+        try:
+            proc = subprocess.run(
+                [node, str(driver)], input=json.dumps(job),
+                capture_output=True, text=True,
+                timeout=max(30, int(timeout) * len(clean_urls) + 30),
+            )
+            line = ""
+            for l in (proc.stdout or "").splitlines():
+                if l.strip().startswith("{"):
+                    line = l.strip()
+            if line:
+                out = json.loads(line)
+                for url, path in (out.get("results") or {}).items():
+                    p = Path(path)
+                    if p.exists() and p.stat().st_size > 0:
+                        result[url] = p
+                if result:
+                    return result
+        except Exception:
+            pass
+
+    # Fallback: plain Chrome CLI (unauthenticated, no dialog handling).
+    binary = _chrome_binary()
+    if not binary:
+        return result
+    for i, url in enumerate(clean_urls):
         out = assets_dir / ("shot_%02d.png" % i)
         try:
             subprocess.run(
@@ -275,44 +366,96 @@ def explicit_images(finding) -> list:
     return images
 
 
+def _step_urls(finding, target: str) -> list:
+    """The ordered list of URLs this finding's exploit walks through, so a
+    multi-step exploit (upload page -> execution result page -> ...) is shown
+    step by step, not as a single front-page shot. Sources, in order:
+    an explicit step list on the finding (`screenshots`/`images`/`figures`
+    entries that are URLs, or `steps` with a url), the recorded evidence step
+    commands that contain a URL, the finding's own endpoint, and finally the
+    target root. Deduped, same-origin only."""
+    out = []
+    def _add(u):
+        if not u:
+            return
+        u = str(u).strip()
+        if not u.startswith(("http://", "https://")):
+            return
+        if u not in out:
+            out.append(u)
+
+    for raw in explicit_images(finding):
+        if str(raw).startswith(("http://", "https://")):
+            _add(raw)
+    for key in ("steps", "repro_steps", "urls"):
+        val = finding.get(key)
+        if isinstance(val, list):
+            for item in val:
+                if isinstance(item, dict):
+                    _add(item.get("url") or item.get("endpoint"))
+                else:
+                    _add(item)
+    evidence = finding.get("evidence")
+    if isinstance(evidence, dict):
+        for step in (evidence.get("steps") or []):
+            if isinstance(step, dict):
+                _add(step.get("url"))
+                blob = "%s %s" % (step.get("command") or "", step.get("description") or "")
+                for tok in blob.split():
+                    if tok.startswith(("http://", "https://")):
+                        _add(tok.strip("'\"`,"))
+    _add(endpoint_text(finding, target))
+    if target:
+        _add(target)
+    return out
+
+
 def finding_images(finding, ctx) -> list:
+    """Every screenshot for this finding as (path, url) pairs, in exploit order:
+    each explicit recorded image (url ''), then the capture of each step URL the
+    finding walks through (url = that step). No cap here."""
     shots = ctx.get("screenshots") or {}
     target = str(ctx.get("target", ""))
-    endpoint = endpoint_text(finding, target)
     out = []
     for raw in explicit_images(finding):
         p = Path(raw).expanduser()
         if p.exists():
-            out.append(str(p))
-    if endpoint in shots and endpoint != target:
-        out.append(str(shots[endpoint]))
-    # a finding that lives on the target root may use the root capture once
-    if not out and endpoint == target and target in shots:
-        out.append(str(shots[target]))
+            out.append((str(p), ""))
+    for url in _step_urls(finding, target):
+        if url in shots:
+            out.append((str(shots[url]), url))
     dedup = []
-    for item in out:
-        if item not in dedup:
-            dedup.append(item)
+    seen = set()
+    for pair in out:
+        if pair[0] not in seen:
+            seen.add(pair[0])
+            dedup.append(pair)
     return dedup
 
 
-def figures_for_finding(finding, ctx, max_images: int = 2) -> str:
-    images = finding_images(finding, ctx)[:max_images]
-    if not images:
+def figures_for_finding(finding, ctx, max_images: int = 12) -> str:
+    """Render every screenshot for the finding (up to a generous safety cap),
+    so a multi-step exploit shows each step instead of one image. Each figure is
+    labelled with the exact step URL it captures (when known)."""
+    pairs = finding_images(finding, ctx)[:max_images]
+    if not pairs:
         return ""
+    title = _truncate(finding.get("finding", ""), 90)
     blocks = []
-    for path in images:
+    for idx, (path, url) in enumerate(pairs, start=1):
         uri = _data_uri(Path(path))
         if not uri:
             continue
-        number, caption = add_figure(
-            ctx, "Captured evidence for %s." % _truncate(finding.get("finding", ""), 90))
+        cap = "Captured evidence (%d) for %s%s." % (
+            idx, title, (" — %s" % url) if url else "")
+        number, caption = add_figure(ctx, cap)
         blocks.append(
             '<figure class="figure">'
             '<img src="%s" alt="%s">'
-            '<figcaption><span class="fig-no">Figure %d.</span> %s</figcaption>'
+            '<figcaption><span class="fig-no">Figure %d.</span> %s%s</figcaption>'
             '</figure>' % (uri, esc(caption), number,
-                           esc(caption.split(". ", 1)[-1])))
+                           ("<code>%s</code> — " % esc(url)) if url else "",
+                           esc(title)))
     return "\n".join(blocks)
 
 
@@ -709,25 +852,59 @@ def _stage_ran(stages) -> bool:
 # ── CVE review ──────────────────────────────────────────────────────────
 def cve_review(ctx) -> str:
     validated = ctx.get("validated") or []
+    intel = ((ctx.get("cve_intel") or {}).get("items") or [])
     tagged = [f for f in validated if cve_text(f) or (cwe_text(f) != "CWE-N/A")]
-    if not tagged:
+    if not tagged and not intel:
         return (
             '<div class="section-header" id="cve">'
             '<span class="sec-no">7.0</span> Version &amp; CVE Review</div>'
             '<p class="muted">No CVE- or CWE-tagged finding was recorded in this '
             'run. This is not a statement that no applicable CVE exists.</p>')
-    rows = "".join(
-        "<tr><td>%s</td><td>%s</td><td>%s</td><td>%s</td></tr>"
-        % (esc(f.get("finding", "Finding")), esc(cve_text(f) or "—"),
-           esc(cwe_text(f)), esc(norm_sev(f).upper()))
-        for f in tagged)
-    return (
-        '<div class="section-header" id="cve">'
-        '<span class="sec-no">7.0</span> Version &amp; CVE Review</div>'
-        '<p class="lead">CVE and CWE references recorded against confirmed findings. '
-        'Exposed versions were not exhaustively matched against every advisory.</p>'
-        '<table class="grid"><thead><tr><th>Finding</th><th>CVE</th>'
-        '<th>CWE</th><th>Severity</th></tr></thead><tbody>%s</tbody></table>' % rows)
+    parts = ['<div class="section-header" id="cve">'
+             '<span class="sec-no">7.0</span> Version &amp; CVE Review</div>']
+    if intel:
+        rows = []
+        for it in intel:
+            ex = it.get("exploits_exact") or []
+            first = (ex[0].get("href") if ex else "") or ""
+            ref = ('<a href="%s" rel="noopener">%d reference%s</a>'
+                   % (esc(first), len(ex), "" if len(ex) == 1 else "s")
+                   ) if first else esc(str(len(ex)))
+            mb = it.get("matched_by") or {}
+            subject = mb.get("tech") or mb.get("finding") or "—"
+            nvd = it.get("nvd_url") or ""
+            rows.append(
+                "<tr><td>%s</td><td>%s</td><td>%s</td><td>%s</td><td>%s</td>"
+                "<td>%s</td></tr>"
+                % (esc(it.get("cve", "")), esc(subject),
+                   esc(str(it.get("cvss") if it.get("cvss") is not None else "—")),
+                   "yes" if it.get("kev") else "no", ref,
+                   ('<a href="%s" rel="noopener">NVD</a>' % esc(nvd))
+                   if nvd else "NVD"))
+        parts.append(
+            '<p class="lead">NVD-confirmed CVEs affecting the detected stack, with '
+            'CISA KEV status and public exploit references from Sploitus. Exploit '
+            'references are intelligence only; they do not confirm exploitability '
+            '— only a validated Stage E PoC does.</p>'
+            '<table class="grid"><thead><tr><th>CVE</th><th>Affects</th>'
+            '<th>CVSS</th><th>KEV</th><th>Public exploit refs</th>'
+            '<th>Source</th></tr></thead><tbody>%s</tbody></table>'
+            % "".join(rows))
+    if tagged:
+        rows = "".join(
+            "<tr><td>%s</td><td>%s</td><td>%s</td><td>%s</td></tr>"
+            % (esc(f.get("finding", "Finding")), esc(cve_text(f) or "—"),
+               esc(cwe_text(f)), esc(norm_sev(f).upper()))
+            for f in tagged)
+        parts.append(
+            '<h3>Recorded on confirmed findings</h3>'
+            '<p class="lead">CVE and CWE references recorded against confirmed '
+            'findings. Exposed versions were not exhaustively matched against '
+            'every advisory.</p>'
+            '<table class="grid"><thead><tr><th>Finding</th><th>CVE</th>'
+            '<th>CWE</th><th>Severity</th></tr></thead><tbody>%s</tbody></table>'
+            % rows)
+    return "\n".join(parts)
 
 
 # ── Remediation roadmap ─────────────────────────────────────────────────

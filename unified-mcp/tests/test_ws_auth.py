@@ -163,8 +163,8 @@ def run(fx):
     target = http + "/login"
 
     # ---- 1. Host keys: IPv4 stable, IPv6 distinct (scope/credential bypass) ----
-    check("keys: IPv4 keys unchanged (203_0_113_30)",
-          C.sanitize_target("203.0.113.30") == "203_0_113_30")
+    check("keys: IPv4 keys unchanged (13_206_190_44)",
+          C.sanitize_target("13.206.190.44") == "13_206_190_44")
     check("keys: IPv4 with port keeps host key",
           C.sanitize_target("http://127.0.0.1:9000/x") == "127_0_0_1")
     check("keys: IPv6 hosts do not collapse to one key",
@@ -333,7 +333,7 @@ def run(fx):
     write_replay(now.isoformat())
     check("B6: a fresh replay session is valid",
           C.replay_session_valid(target) == (True, "ok"), C.replay_session_valid(target))
-    write_replay((now - timedelta(hours=2)).isoformat())
+    write_replay((now - timedelta(hours=7)).isoformat())
     check("B6: a session older than the max age is refused",
           C.replay_session_valid(target) == (False, "replay-session-max-age-exceeded"),
           C.replay_session_valid(target))

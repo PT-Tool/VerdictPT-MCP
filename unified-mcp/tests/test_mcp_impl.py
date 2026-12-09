@@ -20,7 +20,7 @@ from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from _harness import new_run_dir  # noqa: E402
+from _harness import MODULES, new_run_dir  # noqa: E402
 
 HERE = new_run_dir("verdict-mcp-impl-")
 SERVER = HERE / "unified-mcp" / "server.py"
@@ -67,10 +67,7 @@ def _refresh_temp_copy():
     READS the live files and writes into /tmp -- the real pipeline
     files are never touched."""
     (HERE / "unified-mcp").mkdir(parents=True, exist_ok=True)
-    for _mod in ("server.py", "context_planning.py",
-                 "discovery_validation.py", "target_credentials.py", "degraded.py",
-                 "fixloop_reporting.py", "surface_catalog.py", "discovery_spec.py",
-                 "console_brain.py", "brain_stages.py"):
+    for _mod in MODULES:
         _src = _LIVE_MCP / _mod
         if _src.exists():
             shutil.copy(_src, HERE / "unified-mcp" / _mod)
@@ -136,7 +133,7 @@ async def main():
                         "diff_scan", "build_fix_package", "record_shield",
                         "retire_shield", "list_shields", "close_finding",
                         "usage_dashboard"}
-            check("67 tools listed (66 + gvm_solo)", len(names) == 67, f"got {len(names)}: {names}")
+            check("91 tools listed (current contract)", len(names) == 91, f"got {len(names)}: {names}")
             check("no tools missing", expected - set(names) == set(),
                   f"missing {expected - set(names)}")
 

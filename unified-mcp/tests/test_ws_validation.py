@@ -387,6 +387,12 @@ check("layered build: reflected XSS on the fixture validates (high)",
 
 sqli_url = BASE + "/sqli?id=" + urllib.parse.quote("1'")
 sqli_probe = probe(sqli_url)
+# PRECISION: a single-response error marker is now "observed", not proof
+# (training fixtures emit it too). Supply a control response that does NOT
+# contain the marker so this is a genuine differential (the fixture's /sqli
+# returns "row 1: alice" for a benign id -> real divergence).
+sqli_ctrl = probe(BASE + "/sqli?id=1")
+sqli_probe["control"] = sqli_ctrl
 sqli_rec = D.build_validation_record(
     "sqli", {"stage": "E", "category": "sqli", "finding": "SQL injection",
              "target": BASE, "url": BASE + "/sqli"},
@@ -398,6 +404,21 @@ sqli_rec = D.build_validation_record(
     expected_markers=[{"body_contains": "SQL syntax"}])
 check("layered build: error-based SQLi on the fixture validates (high)",
       sqli_rec["validation_status"] == "validated", sqli_rec)
+
+# A bare single-response error marker (no control) must NOT validate -- that is
+# the WebGoat/DVWA training-fixture false positive this precision fix closes.
+sqli_bare_probe = probe(sqli_url)
+sqli_bare_rec = D.build_validation_record(
+    "sqli", {"stage": "E", "category": "sqli", "finding": "SQL injection",
+             "target": BASE, "url": BASE + "/sqli"},
+    probe_evidence=sqli_bare_probe,
+    assertion_proofs={"sqli-A1": {"difference": True, "detail": "error page"},
+                      "sqli-A2": {"control_result": "row 1: alice",
+                                  "injected_result": "SQL syntax error"}},
+    prove_results=[sqli_bare_probe],
+    expected_markers=[{"body_contains": "SQL syntax"}])
+check("single-response error marker alone does NOT validate (anti-fixture)",
+      sqli_bare_rec["validation_status"] != "validated", sqli_bare_rec)
 
 neg_probe = dict(probe(BASE + "/xss?q=hello"), marker=xss_payload)
 neg_rec = D.build_validation_record("xss", xss_find, probe_evidence=neg_probe,
@@ -441,4 +462,5 @@ check("gated view: unverified findings are shown labelled, not dropped",
 # ---------------------------------------------------------------- summary
 print("")
 print("WS-VALID TEST: %d passed, %d failed" % (passed, failed))
-sys.exit(1 if failed else 0)
+if __name__ == "__main__":
+    sys.exit(1 if failed else 0)

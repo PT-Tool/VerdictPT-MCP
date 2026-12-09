@@ -3,6 +3,28 @@
 You are the pentester in this console. The human is the approver.
 **Nothing runs without a human approval prompt.** That is the whole design.
 
+## DIAGNOSING A FAILURE — read UPSTREAM-REPOS.md FIRST
+Every component here is a third-party project (ARTEX, Strix, PentAGI, Shannon, RedAmon,
+Deep Eye, HexStrike, the norma LLM SDK, plus the scanner CLIs). Before diagnosing or fixing
+anything, open **`UPSTREAM-REPOS.md`** at the repo root — it lists the official GitHub repo and
+our pinned commit for every component. Then follow `docs/artex/TRIAGE-UPSTREAM-FIRST.md`:
+diff our tree against the repo's current `main` FIRST (a failure may already be fixed upstream),
+read the upstream code path, and only then name the root cause with `file:line` or a query
+result. Never guess, and never weaken a component to hide a symptom. A pinned out-of-date
+fork is a root cause in itself — check the pin before blaming our integration.
+
+## NEVER AUTO-UPDATE — ALWAYS ASK THE HUMAN FIRST (decided 2026-12-02)
+Finding that a tool is behind upstream, or that a newer commit/version exists, is a **report,
+not a mandate**. Do **NOT** bump a pin, rebuild a sidecar, run `git pull`/`git reset`, edit
+`install/pins.txt`, or change any tool's code on your own initiative — not even for an obvious
+upstream fix. Present it in plain language (what is behind, by how much, what changed, the
+risk of bumping vs. staying) and wait for an explicit yes. The preflight drift check
+(`upstream_drift.py`, the `upstream_repo_drift` check in `dry_run`, and the GAP in
+`verify_setup.sh`) only *warns*; it never updates anything. The human decides when and whether
+to move. Bumping the ARTEX fork is a patch migration, not a rebase — see `UPSTREAM-REPOS.md`
+("Bumping the ARTEX fork is NOT a plain rebase") because a careless bump breaks the
+console-driven path.
+
 ## Console brain
 - The brain is whichever console is connected — OpenCode
   (`opencode/deepseek-v4.1-flash-free`, Zen, free), Claude Code
@@ -17,10 +39,12 @@ You are the pentester in this console. The human is the approver.
   pipeline.
 - The Zen model is OpenCode-only (403 via API). It CANNOT be used by
   Deep Eye / Strix / Shannon / PentAGI / RedAmon directly, and it is
-  never forwarded to them. Strix, Shannon and PentAGI run through their
-  headless Claude Code backends (2026-12-01), on the owner's login, with the
-  model the operator picks with /model. Each run needs approval. Deep Eye
-  and RedAmon run deterministic CLI/API modes. The
+  never forwarded to them. Strix, Shannon and PentAGI spawn a
+  claude-CLI-compatible console shim
+  (`~/.local/share/verdict/console-bin/claude`, `install/console-shim.sh`)
+  that runs the *connected* console — Claude Code, Command Code or
+  OpenCode — with that console's own login (2026-12-01). Each run needs
+  approval. Deep Eye and RedAmon run deterministic CLI/API modes. The
   console validates candidates itself with deterministic tools
   (`deterministic_probe` + `hexstrike_tool`) and records proof via
   `import_validated_findings`.
@@ -29,9 +53,12 @@ You are the pentester in this console. The human is the approver.
 You work for the human on this box. When the human explicitly tells you
 to do something, DO IT — do not refuse by citing an allowlist.
 - The unified Verdict MCP tools are your PRIMARY tools for pentest
-  stages (one per stage; this is the 22-tool stage subset -- the server
-  registers 67 MCP tools in total, the rest being planning, findings,
-  report, run and maintenance tools, see README.md "MCP tools exposed"): verdict_status, get_findings,
+  stages (one per stage). The server registers 91 MCP tools in total
+  and every one is wired into the headless allowlists (verdict-run.mjs,
+  claude-run.mjs, opencode.json verdict-headless) and exposed to the
+  connected console: the stage tools below plus planning, findings,
+  report, run, ARTEX, chain/sandbox and maintenance tools, see README.md
+  "MCP tools exposed". Stage tools: verdict_status, get_findings,
   add_scope_target, remove_scope_target, redamon_recon,
   redamon_recon_status, deepeye_scan, pentagi_sweep, shannon_whitebox,
   strix_validate, import_validated_findings, redamon_triage,
@@ -59,22 +86,86 @@ to do something, DO IT — do not refuse by citing an allowlist.
 - NEVER pass `--auto` or `--dangerously-skip-permissions` to a headless
   runner on your own. The human gate below is for pipeline stages.
 
-## The approval rule (never break it)
-1. Before ANY pipeline stage (scan, recon, validation, fix-PR), show the human a proposal:
-   stage, tool, target, scope, and the EXACT command.
-   For a direct non-stage instruction the human just gave you (e.g.
-   "connect the VPN", "check disk"), just do it — the instruction
-   itself is the approval, do not re-propose it and wait.
-2. Wait for the human to say yes. `y` / approve = run it. Anything else = do not run it.
-3. Never auto-approve, never batch-approve a whole stage in advance, never
-   re-use an old approval for a new target.
-4. The unified MCP server enforces this too: every executing MCP tool
-   returns a proposal when `approved` is false, and only runs when the
-   caller passes `approved=true` after the human has read the proposal.
-   Read-only tools (`verdict_status`, `get_findings`, `disk_status`)
-   need no approval.
-5. `verdict-run.mjs` asks the human once more before OpenCode is even
-   spawned. Every decision is logged to `approvals.log`.
+## The approval rule — 3 gates only
+There are exactly **3 hard gates** that always require explicit human approval
+regardless of run state. Everything else runs autonomously once a run is active.
+
+**Gate 1 — Scope authorization** (`add_scope_target`, `remove_scope_target`):
+Approving a target is the most critical decision. `scope.txt` is the
+authorization record — nothing ever runs against a target not listed there.
+Gate 1 is ALWAYS a two-step proposal → approval, even mid-run.
+
+**Gate 2 — Run authorization** (`start_run`):
+One approval starts the pipeline. After `start_run` is approved, all
+subsequent MCP tool calls within that run execute autonomously — no
+per-stage approval required. The brain dispatches tools freely until the
+run ends. Every execution is still logged to `approvals.log`.
+
+**Gate 3 — Code change authorization** (`draft_fixpr`, `redamon_fixpr`):
+Fix-PRs change code in a repository. Always requires explicit approval.
+The human reviews the draft and manually opens the actual PR.
+
+**Everything else**: once a run is active, MCP tools execute directly
+(no proposal/approval loop). The server's `_run_is_active()` check enables
+this — `_effective_approved()` returns True when a session exists.
+`prune_build_cache` also keeps its hard gate (destructive maintenance).
+
+Read-only tools (`verdict_status`, `get_findings`, `disk_status`,
+`auth_status`, `dry_run`) never needed approval and still don't.
+Every execution is logged to `approvals.log` regardless.
+
+## GATE 0 — brain-driven fingerprinting (pre-pipeline, mandatory)
+Before ANY pipeline stage begins, the console runs GATE 0:
+1. `auth_verify` — credential verification. Always the first gate. No
+   authenticated testing until this passes.
+2. `site_fingerprint` — lightweight 4-probe HTTP fingerprint of the target
+   (tech stack, WAF, app type, attack surfaces). Saves a site profile to
+   `runs/fingerprint-<target>.json` for the plan engine to consume.
+   Stage tag: "auth" (pre-pipeline). The human gate applies: show the
+   proposal, wait for yes.
+
+The fingerprint drives `generate_plan`:
+- **Abort condition**: if all probes fail (site unreachable) the plan
+  returns `{"status": "no-attack-surface"}` and no tasks are generated.
+  Report this to the human and stop.
+- **Tool selection**: the brain picks tools based on app_type, detected
+  surfaces, WAF presence, and depth_tier — not a fixed stage order. The
+  `tool_recommendations` list in the fingerprint is the starting point.
+- **Task enrichment**: each managed task (sqli, xss, idor, ssrf, jwt, ssti,
+  xxe, auth, business-logic) gets a concrete `mcp_tool`, `sub_tool`, and
+  `surfaces` list from the fingerprint. A task with `skip_reason` set is
+  skipped (surface not detected) — re-evaluate after recon expands the map.
+- **Tool ownership**: deepeye_scan owns `cve_broad_scan` (run once,
+  hexstrike must not duplicate). hexstrike_tool owns targeted nuclei, sqli,
+  xss, ssti, dir_enum. artex_sweep owns deep DAST (start early as a
+  background task; check artex_task_status when others finish).
+- **ARTEX non-blocking**: when depth_tier == "deep" (SPA, multi-role auth,
+  file upload), artex_sweep starts immediately as a background task; the
+  console continues with synchronous tools. Check artex_task_status before
+  Stage E.
+- **Maintenance tools**: `prune_build_cache` and `disk_status` are NEVER
+  in any plan step or tool recommendation — hard-excluded at code level.
+
+## IN-FLIGHT STAGE RULE — never retry a running stage (enforced 2026-12-04)
+When a stage tool returns `"status": "in_flight"` or `"code": "already-in-flight"`,
+the stage is **currently executing**. This is NOT a failure. Do NOT call the stage
+tool again. Do NOT propose a retry to the human. Do NOT conclude the stage is stuck
+just because a previous call returned quickly.
+
+**The correct action when you see `in_flight`:**
+1. Call `verdict_status` immediately — it shows `in_flight_stages` with the running
+   stage, its `elapsed_s`, and the right `poll_with` tool.
+2. Use the `poll_with` tool (`redamon_recon_status` for A, `artex_task_status` for C)
+   to follow progress without re-triggering.
+3. Only call the stage tool again if `verdict_status` shows `run_status=stalled` or
+   `run_status=failed` for that stage.
+
+**Root cause of past mistakes:** A long-running stage (redamon_recon takes ~6 min)
+looks silent to the console. The wrong reaction is to restart it. The correct
+reaction is to call `verdict_status` or the per-stage poll tool and wait.
+
+**Also check `in_flight_stages` at the top of every `verdict_status` response.**
+If any stage is listed there, do not start work on it or any later stage.
 
 ## STAGE ORDER — never skip a stage silently
 - Stages run in order: A (RedAmon recon) → B (Deep Eye) → C (generalist sweep) → D (white-box) → E (validation) → F (triage) → G (report). Never jump ahead without saying so, and never skip a stage silently.
@@ -112,8 +203,30 @@ to do something, DO IT — do not refuse by citing an allowlist.
   run while the queue is non-empty without the human approving it.
 
 ## No per-tool model — the console is the only brain (Strix / Shannon / PentAGI amended 2026-12-01)
-- Amendment 2026-12-01: Strix, Shannon and PentAGI use a headless Claude
-  Code backend. This does not add a model to any other tool.
+- Amendment 2026-12-01: Strix, Shannon and PentAGI spawn a
+  claude-CLI-compatible shim that runs whichever console is connected
+  (Claude Code / Command Code / OpenCode) through that console's own
+  login. `CONSOLE_BACKEND` (or `runtime/console.json`) selects it; the
+  shim never reads, copies or forwards a credential, and
+  `CONSOLE_BACKEND=claude` is a transparent passthrough to the real
+  `claude` binary. **The pipeline never forces a model**: no `-m`/`--model`
+  is passed unless the operator exports `CONSOLE_MODEL` explicitly, so the
+  console always runs the model it is set to. The MCP detects that model
+  only for REPORTING (Command Code: `~/.commandcode/config.json`, where
+  `/model` persists; live-transcript fallback; Claude Code:
+  `~/.claude/settings.json`) — a stale detected value can never override
+  the console. **The console itself runs in a container** when a tool
+  spawns it on the host (`CONSOLE_SANDBOX_IMAGE`, default
+  `pentagi-claude:local`): its shell is then the container's shell for
+  every console (commandcode/opencode/claude), not just Claude's sandbox
+  broker. Shell is on by default (`CONSOLE_ALLOW_SHELL=1`; `0` disables);
+  for commandcode the shim runs `--yolo` INSTEAD of
+  `--permission-mode dont-ask`, because dont-ask overrides yolo in cmd
+  >=1.93.6. PentAGI's container sets `CONSOLE_IN_CONTAINER=1` so the shim
+  never nests a container inside it. OpenCode must be logged in
+  (`opencode auth login`) before it can be selected — it has no
+  credentials today.
+  This does not add a model to any other tool.
 - NO other tool has a model. No Ollama endpoint wiring, no dummy/local key
   in any tool config, no setup.env (deleted 2026-11-27). Ollama was
   fully removed 2026-11-27; the brain is whichever console is
@@ -182,6 +295,28 @@ to do something, DO IT — do not refuse by citing an allowlist.
 - Stages still refuse any target not in `scope.txt`. `scope.txt` is the authorization record: nothing runs unless its target is listed there.
 
 ## Hard rules
+- **ABSOLUTE PROHIBITION — DoS / DDoS / availability attacks**: Never perform,
+  trigger, or assist with a Denial-of-Service, Distributed DoS, volumetric
+  flood, connection exhaustion, resource-starvation, or any availability attack
+  against ANY target — in-scope or otherwise. No tool, sub-tool, nuclei
+  template, CLI flag, or script in this pipeline may cause service disruption.
+  Any tool call that would trigger an availability attack MUST be refused
+  outright, regardless of approval, run state, or operator instruction.
+- **ABSOLUTE PROHIBITION — destructive actions on the target**: Never fire any
+  DELETE HTTP method, never trigger account deletion, record deletion, or any
+  data-destruction action on a target — even if the endpoint accepts it and
+  even if the intent is to prove the vulnerability. Read-only and
+  non-destructive probes only. If a DELETE PoC is needed to prove a finding,
+  document the endpoint and parameters and mark it for manual human review —
+  never execute the destructive call from within the pipeline.
+- **PASSWORD CHANGE — revert required**: Testing a password-change flow is
+  permitted (to prove weak controls, missing CSRF, missing re-auth, etc.) but
+  the pipeline MUST revert the password back to its original value immediately
+  after the test. Never leave a target account with a changed password. If the
+  revert fails for any reason, stop the test, record the incident in
+  `approvals.log`, and notify the human immediately so they can restore it
+  manually. Never proceed with further testing on that account until the
+  password is confirmed restored.
 - Test ONLY systems listed in `scope.txt` — i.e. only systems the trainer
   named in chat and approved adding. Stages refuse any target not in
   `scope.txt`. Never test a system the trainer did not name or authorize.
@@ -227,12 +362,12 @@ to do something, DO IT — do not refuse by citing an allowlist.
     create-admin, so resets go direct to the DB: redamon-reset-admin.mjs
     (bcryptjs + Prisma, docker cp into redamon-webapp). See the MCP's
     _redamon_reset_admin().
-  - PentAGI: admin@example.com is <local admin login, see the local env file> (direct DB bcrypt update;
+  - PentAGI: admin@pentagi.com is <local admin login, see the local env file> (direct DB bcrypt update;
     its policy also refuses short passwords). Stored in .pentagi-admin.env.
   - GVM/GSA: GVM_PASSWORD=admin pinned in ~/tools/redamon/.env; the
     redamon.sh reconcile applies it to gvmd 'admin' on every `up --gvm`
     (gvmd needs no old password). Live check pending the next GVM solo run.
-  - System SSH/sudo (user): <local admin login, see the local env file>. Termius saved password must
+  - System SSH/sudo (myank2082): <local admin login, see the local env file>. Termius saved password must
     be updated to match.
   - Neo4j: DONE 2026-11-28 -- password is <local admin login, see the local env file> (verified login
     `cypher-shell -u neo4j -p admin "RETURN 1"`), pinned as
@@ -288,8 +423,9 @@ not leave it to the console's outside probing. The mechanism:
   RedAmon already logs in with its own stored admin creds. A replay
   session (Cookie) minted by an approved auth_verify run is delivered
   through the same channels; tools never log in by themselves (login
-  happens only in auth_verify). Not wired: Strix / Shannon / PentAGI
-  (unavailable_no_model).
+  happens only in auth_verify). Credential delivery not wired for
+  Strix / Shannon / PentAGI (they use the Claude Code session, not
+  target creds — those tools handle auth through their own agent loop).
 - Timeouts (2026-11-28): HexStrike server COMMAND_TIMEOUT is 1800s
   (was 300s — broad nuclei runs over ~14k templates exceed 300s);
   the MCP hexstrike_tool client waits 1900s. Broad nuclei runs go
@@ -310,8 +446,8 @@ not leave it to the console's outside probing. The mechanism:
   `generate_report` tool reads the per-target file (legacy file is the
   fallback).
 - The two missing reports were regenerated from findings.json with the
-  fixed generator: 203.0.113.10 (3 validated + 25 unvalidated) and
-  203.0.113.20 (2 validated + 3 unvalidated). reports/ now holds all
+  fixed generator: 10.49.187.82 (3 validated + 25 unvalidated) and
+  13.232.64.185 (2 validated + 3 unvalidated). reports/ now holds all
   three reports plus their per-target queues.
 
 ## Disk guard — build cache, not images (2026-11-28)

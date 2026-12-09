@@ -1,6 +1,6 @@
 # name        repo                                              commit (pinned)
-strix         https://github.com/usestrix/strix.git             e458d8a76152c34f35965326cf484f7803be923f
-pentagi       https://github.com/vxcontrol/pentagi.git          cffed9485aa1cca70762cd08a57ac62a80406258
+strix         https://github.com/usestrix/strix.git             8215c77901eb6db6aa31aa719483460b0b9cf8a4
+pentagi       https://github.com/vxcontrol/pentagi.git          bfe9bf15a5748c71d265cad6c1ef8eab293ce98b
 shannon       https://github.com/KeygraphHQ/shannon.git         3760d2f9df9f3afa374a8eb2473adadfbf9ed991
 redamon       https://github.com/samugit83/redamon.git          4a8a575fbc5f85b9a5373684011ba661397fbe48
 deep-eye      https://github.com/zakirkun/deep-eye.git          e4397d17fcd6820489f36e0ed52f120d8a6b0c3d

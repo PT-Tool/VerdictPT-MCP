@@ -110,6 +110,17 @@ def resolve_claude_auth() -> ClaudeAuth:
                 "signs itself in; Strix never reads the credentials file."
             ),
         )
+    console = os.environ.get("CONSOLE_BACKEND", "").strip().lower()
+    if console and not console.startswith("claude"):
+        return ClaudeAuth(
+            mode="subscription",
+            source=f"console shim ({console})",
+            detail=(
+                "The console shim is first on PATH as `claude` and runs the "
+                "operator's own " + console + " login. Strix never reads a "
+                "credential; the shim authenticates itself."
+            ),
+        )
     raise RuntimeError(
         "No Claude subscription login found for the claude-code backend: "
         "log in with `claude` (`/login` in Claude Code, or `claude "

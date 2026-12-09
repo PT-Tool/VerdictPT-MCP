@@ -400,16 +400,22 @@ check("vdom-scope: bad purpose refused",
 # 5. Planner (module level)
 # ===================================================================
 plan = C.generate_plan(TMP, TARGET)
-check("plan: 9 managed tasks, one per risk type",
-      len(plan["managed_tasks"]) == 9 and
-      [t["risk_type"] for t in plan["managed_tasks"]] ==
-      ["sqli", "xss", "idor", "ssrf", "jwt", "ssti", "xxe", "auth",
-       "business-logic"],
+_RISK_ORDER = ["sqli", "xss", "ssti", "xxe", "lfi", "path-traversal",
+               "nosqli", "header-injection", "auth", "idor", "jwt", "csrf",
+               "cors", "account-enum", "oauth-misconfig", "ssrf", "rce",
+               "deserial", "file-upload", "cache-poison", "api-abuse",
+               "privesc", "sec-headers", "open-redirect", "secrets",
+               "dir-enum", "default-creds", "crypto-exposure", "dom-xss",
+               "websocket", "prototype-pollution", "business-logic",
+               "graphql"]
+check("plan: 33 managed tasks (full risk catalog)",
+      len(plan["managed_tasks"]) == 33 and
+      [t["risk_type"] for t in plan["managed_tasks"]] == _RISK_ORDER,
       json.dumps([t["id"] for t in plan["managed_tasks"]]))
 check("plan: managed tasks map to real tools",
       {t["tool"] for t in plan["managed_tasks"]} <=
       {"sqlmap", "dalfox", "deterministic_probe", "auth_verify",
-       "pentagi_sweep"},
+       "pentagi_sweep", "ffuf", "nuclei", "httpx", "gobuster"},
       json.dumps([t["tool"] for t in plan["managed_tasks"]]))
 check("plan: guided tasks derived (1 unexplored group + 2 chains)",
       len(plan["guided_tasks"]) == 3 and
@@ -483,9 +489,8 @@ check("playbook: registry has verdict-standard v1.0 with 8 stages",
       C.list_playbooks()[0]["version"] == "1.0" and
       C.list_playbooks()[0]["stages"] ==
       ["A", "B", "C", "D", "E", "F", "G", "R"])
-check("playbook: 67 expected tools in the readiness list "
-      "(53 Phase 4 + 9 Phase 5 + end-of-run + gvm_solo)",
-      len(C.EXPECTED_TOOLS) == 67 and
+check("playbook: 91 expected tools in the readiness list (current contract)",
+      len(C.EXPECTED_TOOLS) == 91 and
       "build_context_graph" in C.EXPECTED_TOOLS and
       "verify_domain" in C.EXPECTED_TOOLS and
       "validate_finding" in C.EXPECTED_TOOLS and
@@ -609,8 +614,8 @@ check("tool get_scope_classification: returns domains + suggested",
 r = S.generate_plan(TARGET, approved=False)
 check("tool generate_plan: proposal first", r["status"] == "proposal_only")
 r = S.generate_plan(TARGET, approved=True)
-check("tool generate_plan: approved, 9 managed + guided",
-      r["status"] == "ok" and len(r["plan"]["managed_tasks"]) == 9 and
+check("tool generate_plan: approved, 33 managed + guided",
+      r["status"] == "ok" and len(r["plan"]["managed_tasks"]) == 33 and
       len(r["plan"]["guided_tasks"]) > 0,
       json.dumps(r["plan"])[:400])
 r = S.update_plan_task(TARGET, "managed-xss", "in-progress")
@@ -703,6 +708,12 @@ check("verdict_status: carries session + context sections",
 # ===================================================================
 # 10. Verified-domain enforcement in the attack tools (LIVE)
 # ===================================================================
+# End the fixture run: the proposal checks below must not inherit an
+# active session (an active run auto-approves execution).
+try:
+    C.seal_current_session(TMP, "phase3 enforcement section")
+except Exception:
+    pass
 # hexstrike_tool: classify the target host out-of-scope, then the
 # approved call must refuse BEFORE any HexStrike server interaction
 # (no server call, no budget check -- the refusal is the proof).
@@ -874,14 +885,30 @@ check("scope replace: sealed record still verifies",
       C.verify_session_record(TMP, sid2)["valid"] is True)
 
 # ===================================================================
-# 12. Fixture state: findings LIST untouched, no live files touched
+# 12. Fixture state: F7 archive moved the outgoing target's findings
 # ===================================================================
+# _archive_target_data (F7) moves findings for the outgoing target
+# (127.0.0.1) out of findings.json into runs/archive/. Only the
+# finding for the unrelated host (10.0.0.9) stays in the live file.
 _f = json.loads((TMP / "findings.json").read_text())
-check("fixture: findings LIST unchanged (3 fixture findings)",
-      len(_f["findings"]) == 3)
+_arch_dirs = list((TMP / "runs" / "archive").glob("*/findings.json")) if (
+    TMP / "runs" / "archive").exists() else []
+_arch_rows = []
+for _ad in _arch_dirs:
+    try:
+        _arch_rows += json.loads(_ad.read_text()).get("findings", [])
+    except Exception:
+        pass
+check("fixture: archive holds the outgoing target's findings (F7)",
+      len(_arch_rows) == 2 and
+      all("127.0.0.1" in str(r.get("target", "")) for r in _arch_rows))
+check("fixture: live findings.json has only the other-host finding",
+      len(_f["findings"]) == 1 and
+      "10.0.0.9" in str(_f["findings"][0].get("target", "")))
 check("fixture: scope.txt now holds only the new target",
       S.load_scope() == ["http://127.0.0.2:8767/other"])
 
 _srv.shutdown()
 print("\n%d passed, %d failed" % (passed, failed))
-sys.exit(1 if failed else 0)
+if __name__ == "__main__":
+    sys.exit(1 if failed else 0)

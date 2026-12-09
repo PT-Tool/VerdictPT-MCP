@@ -13,7 +13,21 @@ Use a Python with `mcp<2` installed (the HexStrike venv has it):
 
     PY=<repo>/.venv/bin/python   # created by install/setup.sh
     cd unified-mcp/tests
-    for t in test_*.py; do MCP_TEST_PYTHON=$PY $PY -I "$t" || echo "FAILED: $t"; done
+    for t in test_*.py; do
+      D=$(mktemp -d)
+      PIPELINE_DIR="$D" MCP_TEST_PYTHON=$PY $PY -I "$t" || echo "FAILED: $t"
+      rm -rf "$D"
+    done
+
+`PIPELINE_DIR` is the single state root every module already honours. Without it a
+suite that imports `server` reads the LIVE pipeline (`runs/current-session.json`,
+`findings.json`, `stages_state.json`) and fails only because a real run is active.
+Each suite now gets a fresh empty state dir; suites that seed their own fixtures
+still do so.
+
+`test_dryrun_ladder.py` runs five child rungs, each with its own 1800 s budget
+(rung 5 is a full A→G plus a report). Do not wrap it in a short per-test timeout;
+run it on its own or give it ≥2400 s.
 
 `-I` is safe: each suite puts its own directory on `sys.path`.
 

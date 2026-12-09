@@ -53,7 +53,7 @@ TMP.mkdir(parents=True, exist_ok=True)
 (TMP / "stages_state.json").write_text(json.dumps(
     {"version": 1, "target": "http://127.0.0.1:8767/login",
      "stages": {s: {"status": "pending", "ts": None, "how": None,
-                    "reason": None} for s in "ABCDEFG R".split()}}))
+                    "reason": None} for s in list("ABCDEFG") + ["R"]}}))
 
 os.environ["PIPELINE_DIR"] = str(TMP)
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -471,8 +471,9 @@ check("stage C reports its real state (LIVE when PentAGI answers, DOWN otherwise
 
 print("== tool count ==")
 _src = Path(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "server.py")).read_text()
-check("67 MCP tools registered (53 Phase 4 + 9 Phase 5 + 2 end-of-run + gvm_solo)",
-      _src.count("@mcp.tool()") == 67, str(_src.count("@mcp.tool()")))
+check("91 MCP tools registered (current contract)",
+      _src.count("@mcp.tool()") == 91, str(_src.count("@mcp.tool()")))
 
 print(f"\nRESULT: {passed} passed, {failed} failed")
-sys.exit(1 if failed else 0)
+if __name__ == "__main__":
+    sys.exit(1 if failed else 0)

@@ -12,6 +12,7 @@ backups/
 *.key
 # logs and caches
 *.log
+logs/
 __pycache__/
 .mcp.json
 # local machine settings
@@ -24,6 +25,7 @@ __pycache__/
 .pentagi-*
 .redamon-*
 registries/
+scratchpad/
 scratchpad-*/
 hexstrike.log*
 *.lock
@@ -36,6 +38,7 @@ commandcode-headless/.mcp.json
 
 # generated per machine by install/setup.sh (never committed)
 opencode.json
+strix_runs/
 .commandcode/
 redamon-ready.txt
 .venv/
@@ -45,3 +48,21 @@ runtime/playwright/node_modules/
 *_2026-*.md
 BENCHMARK_PLAN.md
 neo4j-admin-reset.md
+
+# OAST collaborator session (holds a private key) - never commit
+.oast-session.json
+.oast-callback.env
+
+# findings.json backups / migrations (contain finding data) - never commit
+findings.json.*
+findings.json.pre*
+
+# runtime machine-generated state (pids, endpoint/model reports) - never commit
+runtime/*.pid
+runtime/console.json
+runtime/artex-console-profile.json
+runtime/console-endpoint.json
+runtime/interactsh-payload.txt
+runtime/interactsh.log
+.crapi-attacker-jwt
+.crapi-*

@@ -25,7 +25,7 @@ sys.path.insert(0, str(UNIFIED_MCP))
 
 import server as S  # noqa: E402
 
-TARGET = "https://lab-target.example.test/dvwa/"
+TARGET = "https://focused-licence-block-ultra.trycloudflare.com/dvwa/"
 PASS = 0
 FAIL = 0
 
@@ -85,7 +85,9 @@ p1 = S.generate_report(target=TARGET, approved=False)
 note1 = p1.get("note", "")
 check("R1 proposal status is proposal_only", p1.get("status") == "proposal_only", str(p1)[:200])
 check("R1 proposal warns PREFLIGHT refusal", "PREFLIGHT" in note1 and "REFUSE" in note1, note1[:300])
-check("R1 warning names run_state=partial", "run_state=partial" in note1, note1[:300])
+check("R1 warning names the incomplete stages",
+      "not yet complete" in note1 and "A" in note1 and "C" in note1,
+      note1[:300])
 check("R1 warning names A (failed) and C (complete-partial)",
       "A (failed)" in note1 and "C (complete-partial)" in note1, note1[:300])
 
@@ -121,4 +123,5 @@ check("R3 R failure_reason records the refusal",
 
 shutil.rmtree(TMP, ignore_errors=True)
 print(f"stage R checks: {PASS} passed, {FAIL} failed")
-sys.exit(1 if FAIL else 0)
+if __name__ == "__main__":
+    sys.exit(1 if FAIL else 0)

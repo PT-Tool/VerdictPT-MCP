@@ -71,10 +71,11 @@ grep -q 'ai_provider: "none"' "$HOME/tools/deep-eye/config/config.yaml" \
 [ -x "$HOME/.strix/bin/strix" ] && ok "Strix binary present ($("$HOME/.strix/bin/strix" --version 2>/dev/null | head -1))" || bad "Strix binary missing"
 docker images --format '{{.Repository}}:{{.Tag}}' 2>/dev/null | grep -q "ghcr.io/usestrix/strix-sandbox:1.4.1" \
   && ok "Strix sandbox image present" || gap "Strix sandbox image missing (docker pull ghcr.io/usestrix/strix-sandbox:1.4.1)"
-# Honest refusal proof: with no model env, Strix must exit 1 naming STRIX_LLM.
-if timeout 120 env -u STRIX_LLM -u LLM_API_KEY -u LLM_API_BASE "$HOME/.strix/bin/strix" -t http://127.0.0.1:9 -n -m quick --max-budget 1 --instruction "verify-only probe" 2>&1 | grep -q "STRIX_LLM is not set"; then
-  ok "Strix honestly refuses without a model (unavailable_no_model)"
-else bad "Strix did NOT refuse cleanly without a model -- check it by hand"; fi
+# Post-2026-12-01: Strix routes through the console shim (claude-code/), not a direct model key.
+# The old "STRIX_LLM is not set" refusal no longer fires; verify the shim is wired instead.
+grep -q "STRIX_LLM.*claude-code" "$PIPE/unified-mcp/server.py" \
+  && ok "Strix wired to console shim (STRIX_LLM=claude-code/, amendment 2026-12-01)" \
+  || bad "Strix not wired to console shim -- check STRIX_LLM in server.py"
 
 # --- Shannon: CLI responds, honestly credential-free ---
 [ -f "$PIPE/shannon-models.json" ] && bad "shannon-models.json still exists (removed)" || ok "shannon-models.json removed"
@@ -98,6 +99,40 @@ grep -q "^PGVECTOR_LISTEN_PORT=5433" "$HOME/tools/pentagi/.env" \
   || gap "PentAGI API token not in .pentagi-token.env -- one-time: bash $PIPE/pentagi_token_setup.sh (needs stack up + admin login)"
 docker compose -f "$HOME/tools/pentagi/docker-compose.yml" config -q 2>/dev/null \
   && ok "PentAGI compose config parses (no Ollama vars)" || bad "PentAGI compose config fails to parse"
+
+# --- console shim: auto-install/sync if missing or outdated ---
+# The shim routes to whichever console is currently connected (auto-detected
+# from runtime/console.json, written live by the MCP server on every connect).
+# No manual console selection is needed: the shim always uses the live console.
+if sh "$PIPE/install/console-shim.sh" --check >/dev/null 2>&1; then
+  ok "console shim installed ($HOME/.local/share/verdict/console-bin/claude)"
+elif sh "$PIPE/install/console-shim.sh" >/dev/null 2>&1; then
+  ok "console shim auto-synced ($HOME/.local/share/verdict/console-bin/claude)"
+else
+  bad "console shim auto-install failed -- run: sh $PIPE/install/console-shim.sh"
+fi
+for b in claude opencode cmd; do
+  case "$b" in
+    claude) command -v claude >/dev/null 2>&1 || [ -x "$HOME/.local/bin/claude" ] ;;
+    opencode) [ -x "$HOME/.opencode/bin/opencode" ] || command -v opencode >/dev/null 2>&1 ;;
+    cmd) [ -x "$HOME/.local/node22/bin/cmd" ] || command -v cmd >/dev/null 2>&1 ;;
+  esac && ok "console binary present: $b" || gap "console binary missing: $b"
+done
+# OpenCode v2.4.5+ stores credentials in opencode.db (SQLite), not auth.json.
+_oc_db="$HOME/.local/share/opencode/opencode.db"
+_oc_legacy="$HOME/.local/share/opencode/auth.json"
+if ([ -f "$_oc_db" ] && python3 -c "import sqlite3,sys; c=sqlite3.connect(sys.argv[1]).cursor(); n=0
+for t in ('credential','account'):
+    try: n+=c.execute('SELECT COUNT(*) FROM '+t).fetchone()[0]
+    except Exception: pass
+print(n)" "$_oc_db" 2>/dev/null | grep -qv '^0$') \
+   || ([ -f "$_oc_legacy" ] && [ "$(python3 -c 'import json,sys; print(len(json.load(open(sys.argv[1]))))' "$_oc_legacy" 2>/dev/null || echo 0)" -gt 0 ]); then
+  ok "OpenCode is logged in"
+else
+  gap "OpenCode has no login -- run: opencode auth login (needed for the opencode backend)"
+fi
+grep -q "CONSOLE_BACKEND" "$PIPE/unified-mcp/server.py" \
+  && ok "server.py names the console backend in tool spawns" || bad "server.py does not wire CONSOLE_BACKEND"
 
 # --- RedAmon ---
 [ -f "$PIPE/redamon-ready.txt" ] && ok "RedAmon ready marker present" || bad "redamon-ready.txt missing"
@@ -167,8 +202,21 @@ grep -q '"--tools"' "$PIPE/claude-run.mjs" && grep -q 'ALLOWED_MCP_TOOLS.join' "
   && ok "claude-run.mjs: strict --tools allowlist (MCP tools only)" || bad "claude-run.mjs has no strict --tools allowlist"
 grep -q '"--agent", HEADLESS_AGENT' "$PIPE/verdict-run.mjs" && grep -q 'HEADLESS_AGENT = "verdict-headless"' "$PIPE/verdict-run.mjs" \
   && ok "verdict-run.mjs: headless runs use the verdict-headless agent" || bad "verdict-run.mjs does not pass --agent verdict-headless"
-python3 -c "import json; a=json.load(open('$PIPE/opencode.json'))['agent']['verdict-headless']; assert a['permission']=={'*':'deny','verdict_*':'allow'}; assert sum(1 for k,v in a['tools'].items() if k.startswith('verdict_') and v)==65; assert all(not v for k,v in a['tools'].items() if not k.startswith('verdict_'))" 2>/dev/null \
-  && ok "opencode.json: verdict-headless agent (65 verdict_* tools, all built-ins false, * deny / verdict_* allow)" || bad "opencode.json verdict-headless agent is wrong or missing"
+python3 - "$PIPE" <<'PY' 2>/dev/null \
+  && ok "opencode.json: verdict-headless agent (every registered verdict_* tool allowlisted, all built-ins false, * deny / verdict_* allow)" || bad "opencode.json verdict-headless agent is wrong or missing"
+import json, re, sys
+pipe = sys.argv[1]
+a = json.load(open(pipe + "/opencode.json"))["agent"]["verdict-headless"]
+assert a["permission"] == {"*": "deny", "verdict_*": "allow"}
+allowed = {k[len("verdict_"):] for k, v in a["tools"].items() if k.startswith("verdict_") and v}
+src = open(pipe + "/unified-mcp/server.py").read()
+registered = set(re.findall(
+    r"@mcp\.tool\(\)\s*\n(?:@[\w\.]+(?:\([^\n]*\))?\s*\n)*\s*(?:async\s+)?def\s+(\w+)", src))
+assert registered, "could not parse any @mcp.tool() definitions"
+missing = registered - allowed
+assert not missing, "headless allowlist missing %d tool(s): %s" % (len(missing), sorted(missing))
+assert all(not v for k, v in a["tools"].items() if not k.startswith("verdict_"))
+PY
 grep -q "validate-envelope" "$PIPE/claude-run.mjs" && grep -q "validate-envelope" "$PIPE/verdict-run.mjs" \
   && ok "both runners route envelopes through the backend validator" || bad "a runner does not route its envelope through the backend validator"
 grep -q "def apply_envelope_payload" "$PIPE/unified-mcp/server.py" && grep -q '"--validate-envelope"' "$PIPE/unified-mcp/server.py" \
@@ -179,8 +227,8 @@ grep -q "invalidate_shared_creds" "$PIPE/unified-mcp/server.py" \
   && ok "server.py: add/remove_scope_target quarantines stored creds on scope change" || bad "server.py does not quarantine creds on scope change"
 grep -q "def deterministic_probe" "$PIPE/unified-mcp/server.py" \
   && ok "server.py: deterministic_probe tool registered" || bad "server.py has no deterministic_probe tool"
-[ "$(grep -c '@mcp.tool()' "$PIPE/unified-mcp/server.py")" = "67" ] \
-  && ok "server.py: 67 MCP tools registered" || bad "server.py does not have 67 MCP tools (got $(grep -c '@mcp.tool()' "$PIPE/unified-mcp/server.py"))"
+[ "$(grep -c '@mcp.tool()' "$PIPE/unified-mcp/server.py")" = "91" ] \
+  && ok "server.py: 91 MCP tools registered" || bad "server.py does not have 91 MCP tools (got $(grep -c '@mcp.tool()' "$PIPE/unified-mcp/server.py"))"
 # Phase 3 (Context + planning, 2026-11-29): context graph, STRIDE threat
 # model, scope classification, test plan, playbook session record.
 for _t in build_context_graph generate_threat_model classify_scope_domain get_scope_classification generate_plan update_plan_task add_guided_task start_run get_session_record verify_domain record_session_event; do
@@ -352,6 +400,16 @@ if grep -q -E '^(STRIX_LLM|LLM_API_BASE|LLM_API_KEY)=' "$HOME/tools/strix/.env" 
 for f in console-env.mjs claude-run.mjs verdict-run.mjs commandcode-run.mjs console-run.mjs; do
   node --check "$PIPE/$f" 2>/dev/null && ok "$f parses" || bad "$f does not parse"
 done
+# console-model-endpoint.mjs: parses AND never silently falls back to the PAID
+# Claude console on an unknown/stale state sample (that path spent real quota).
+node --check "$PIPE/console-model-endpoint.mjs" 2>/dev/null && ok "console-model-endpoint.mjs parses" || bad "console-model-endpoint.mjs does not parse"
+if grep -q "paidFallbackAllowed" "$PIPE/console-model-endpoint.mjs" \
+   && grep -q 'CONSOLE_ALLOW_PAID_FALLBACK' "$PIPE/console-model-endpoint.mjs" \
+   && ! grep -qE 'for \(const name of \[\"commandcode\", \"opencode\", \"claude\"\]\)' "$PIPE/console-model-endpoint.mjs"; then
+  ok "console-model-endpoint.mjs: paid Claude console is never an automatic fallback (opt-in via CONSOLE_ALLOW_PAID_FALLBACK)"
+else
+  bad "console-model-endpoint.mjs can silently fall back to the paid Claude console"
+fi
 if node -e 'import("'"$PIPE"'/commandcode-run.mjs").then(m => process.exit(m.lockdownProblems().length ? 1 : 0))' 2>/dev/null; then
   ok "Command Code lockdown intact (dont-ask, MCP-only allow list, read/shell/write denied)"
 else

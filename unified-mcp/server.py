@@ -578,6 +578,25 @@ def _lifecycle(fn):
         return result
     return wrapper
 
+# Never fire DELETE HTTP calls, account deletion, or any data-destruction
+# action on a target. If a destructive endpoint must be documented as a
+# finding, record the URL + params and mark it for manual human review.
+_DELETE_PROHIBITED_MSG = (
+    "REFUSED: This tool call would fire a DELETE or destructive action on "
+    "the target. Destructive calls are prohibited in this pipeline — "
+    "document the endpoint and parameters as a finding for manual review "
+    "instead of executing the destructive call."
+)
+
+# Password changes are permitted for testing but MUST be reverted immediately.
+# If revert fails: stop the test, log to approvals.log, alert the human.
+_PASSWORD_CHANGE_REVERT_MSG = (
+    "WARNING: A password-change test was executed. The original password "
+    "MUST be restored immediately. If the revert fails, stop all testing "
+    "on this account and notify the human — do not proceed until the "
+    "original password is confirmed restored."
+)
+
 
 def log_approval(stage, tool, target, command, decision, note=""):
     """Append one JSON line to approvals.log. decision: PROPOSED/APPROVED/DENIED."""

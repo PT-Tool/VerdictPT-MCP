@@ -82,6 +82,8 @@ const ALLOWED_MCP_TOOLS = [
   "remove_scope_target",
   "redamon_recon",
   "deepeye_scan",
+  "deepeye_corroborate",
+  "deepeye_corroborate_batch",
   "pentagi_sweep",
   "shannon_whitebox",
   "strix_validate",

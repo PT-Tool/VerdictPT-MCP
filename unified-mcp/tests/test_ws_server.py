@@ -488,9 +488,11 @@ def run():
         check("query fix: BUG-S1 userinfo URL is still refused by the parser and by scope",
               S._target_parts("http://127.0.0.1:%d@127.0.0.2:%d/x" % (qport, qport)) is None
               and S.target_in_scope("http://127.0.0.1:%d@127.0.0.2:%d/x" % (qport, qport))[0] is False)
-        r = S.hexstrike_tool(tool="nuclei", target=qtarget, approved=False, stage="C")
+        _q = "http://127.0.0.1:%d/search?q=0" % qport
+        r = S.hexstrike_tool(tool="nuclei", target=_q, approved=False,
+                             stage="C", extra_args="-u %s" % _q)
         check("query fix: the hexstrike command carries the shell-quoted query-string target",
-              r.get("status") == "proposal_only" and shlex.quote(qtarget) in json.dumps(r),
+              r.get("status") == "proposal_only" and shlex.quote(_q) in json.dumps(r),
               {k: str(r.get(k))[:160] for k in ("status", "command")})
         r = S.hexstrike_tool(tool="nuclei", target="http://127.0.0.1:%d;rm -rf /" % qport,
                              approved=False, stage="C")

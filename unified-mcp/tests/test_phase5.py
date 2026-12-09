@@ -689,7 +689,7 @@ async def main():
             # 1. Tool list: 64, all 9 Phase 5 tools present.
             tools = await session.list_tools()
             names = [t.name for t in tools.tools]
-            check("66 tools listed live", len(names) == 67,
+            check("91 tools listed live", len(names) == 91,
                   f"got {len(names)}: {names}")
             check("all 9 Phase 5 tools listed",
                   not (set(P5_TOOLS) - set(names)),
@@ -996,4 +996,5 @@ async def main():
 asyncio.run(main())
 print("== Part B done: %d passed, %d failed ==\n" % (passed, failed))
 print(f"RESULT: {passed} passed, {failed} failed")
-sys.exit(1 if failed else 0)
+if __name__ == "__main__":
+    sys.exit(1 if failed else 0)

@@ -77,6 +77,12 @@ h4{color:var(--ink-2);font-size:14px;font-weight:800;text-transform:uppercase;
   border-radius:8px;padding:14px 18px;font-weight:600;margin-bottom:14px;color:var(--ink-2)}
 .risk-rating-banner.warn{border-left-color:var(--medium);background:#fffbeb}
 
+/* ── Findings charts ─────────────────────────────────────── */
+.findings-charts{display:flex;flex-wrap:wrap;gap:36px;margin:0 0 32px;align-items:flex-start}
+.chart-box{flex:1 1 320px;min-width:0}
+.chart-title{font-size:11px;text-transform:uppercase;letter-spacing:.12em;font-weight:800;
+  color:var(--muted);margin:0 0 14px}
+
 /* ── Tables ──────────────────────────────────────────────── */
 table.grid,.doc-table{width:100%;border-collapse:collapse;margin:10px 0 24px;font-size:13.5px}
 table.grid th,.grid td,.doc-table th,.doc-table td{border:1px solid var(--line);padding:10px 12px;text-align:left;vertical-align:top}
@@ -94,11 +100,15 @@ table.grid tbody tr:nth-child(even){background:#fbfcfe}
 /* ── Findings ────────────────────────────────────────────── */
 .finding-card{border:1px solid var(--line);border-radius:var(--radius);margin:0 0 32px;overflow:hidden;
   box-shadow:0 2px 10px rgba(15,23,42,.04)}
-.finding-head{display:flex;justify-content:space-between;align-items:center;gap:13px;
-  background:linear-gradient(135deg,#0f1b33,#132347);color:#fff;padding:14px 20px}
-.finding-num{font-weight:800;letter-spacing:.06em;font-size:13px}
+.finding-head{display:flex;justify-content:space-between;align-items:flex-start;gap:13px;
+  background:linear-gradient(135deg,#0f1b33,#132347);color:#fff;padding:16px 20px}
+.finding-head-left{flex:1;min-width:0}
+.finding-num{font-size:11px;text-transform:uppercase;letter-spacing:.12em;color:#93C5FD;
+  font-weight:800;margin-bottom:5px}
+.finding-head-title{font-size:16px;font-weight:800;color:#fff;line-height:1.35;margin:0;
+  word-break:break-word}
 .finding-fid{font-size:12px;color:#93C5FD;font-weight:800;letter-spacing:.1em}
-.finding-body{padding:22px 22px 6px}
+.finding-body{padding:20px 22px 10px}
 .finding-title{font-size:21px;font-weight:800;color:var(--ink);margin:0 0 12px;line-height:1.25}
 .badges{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 18px}
 .badge{display:inline-flex;align-items:center;gap:6px;padding:5px 11px;border-radius:999px;
@@ -112,6 +122,39 @@ table.grid tbody tr:nth-child(even){background:#fbfcfe}
 .field-table th,.field-table td{border:1px solid var(--line);padding:9px 12px;text-align:left;vertical-align:top}
 .field-table th{width:24%;background:var(--bg);color:var(--ink-2);font-weight:700}
 .mono{font-family:"SFMono-Regular",Consolas,"Liberation Mono",Menlo,monospace;font-size:12.5px}
+
+/* ── Finding metadata grid ───────────────────────────────── */
+.finding-meta-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:1px;
+  background:var(--line);border:1px solid var(--line);border-radius:8px;overflow:hidden;margin:16px 0 20px}
+.meta-cell{background:var(--paper);padding:10px 14px}
+.meta-label{display:block;font-size:10px;text-transform:uppercase;letter-spacing:.1em;
+  font-weight:800;color:var(--muted);margin-bottom:4px}
+.meta-value{display:block;font-size:13px;font-weight:700;color:var(--ink)}
+.meta-value.meta-mono{font-family:"SFMono-Regular",Consolas,"Liberation Mono",Menlo,monospace;
+  font-size:11.5px;word-break:break-all}
+.meta-value.meta-break{font-size:12px;word-break:break-all}
+
+/* ── Findings index ──────────────────────────────────────── */
+.findings-index-header{display:flex;align-items:flex-start;justify-content:space-between;
+  flex-wrap:wrap;gap:14px;margin:20px 0 14px;padding:18px 20px;
+  background:var(--bg);border:1px solid var(--line);border-radius:var(--radius)}
+.findings-index-title{font-size:18px;font-weight:800;color:var(--ink);margin-bottom:2px}
+.findings-index-subtitle{font-size:11px;text-transform:uppercase;letter-spacing:.1em;
+  font-weight:700;color:var(--muted);margin-bottom:12px}
+.sev-dist{display:flex;gap:16px;flex-wrap:wrap;align-items:center}
+.sev-dist-item{display:flex;flex-direction:column;align-items:center;gap:2px}
+.sev-dist-count{font-size:22px;font-weight:800;line-height:1}
+.sev-dist-label{font-size:10px;text-transform:uppercase;letter-spacing:.08em;
+  font-weight:700;color:var(--muted)}
+.findings-index-table{width:100%;border-collapse:collapse;font-size:13.5px;margin:0 0 32px}
+.findings-index-table th{background:#0f1b33;color:#fff;font-size:11px;text-transform:uppercase;
+  letter-spacing:.06em;padding:10px 14px;text-align:left}
+.findings-index-table td{padding:9px 14px;border-bottom:1px solid var(--line);vertical-align:middle}
+.findings-index-table tr:last-child td{border-bottom:none}
+.findings-index-table tr:hover td{background:#f8fafc}
+.status-chip{display:inline-block;padding:3px 10px;border-radius:999px;font-size:11px;
+  font-weight:800;background:#f0fdf4;border:1px solid #bbf7d0;color:#166534}
+.status-chip.unvalidated{background:#fffbeb;border-color:#fde68a;color:#92400e}
 
 /* ── Code / evidence ─────────────────────────────────────── */
 pre,.code-snippet{background:#0b1220;color:#e2e8f0;border-radius:8px;padding:16px 18px;
@@ -229,6 +272,9 @@ table.matrix td.warm{background:#fff7ed}
 
 <div class="sheet">
 
+  <!-- Findings overview charts -->
+  $FINDINGS_CHARTS_HTML
+
   <!-- Document control -->
   $DOC_CONTROL_HTML
 
@@ -345,6 +391,8 @@ $TOOLS_ROWS
     affected asset, the exact request, the observed response, the reproduction steps, an executable
     PoC, impact, detection guidance, remediation and retest criteria.
   </p>
+
+  $FINDINGS_INDEX_HTML
 
   $FINDINGS_HTML
   $UNVALIDATED_SECTION

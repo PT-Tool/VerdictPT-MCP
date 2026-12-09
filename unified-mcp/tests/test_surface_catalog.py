@@ -70,16 +70,16 @@ check("merge: different parameter names on the same path stay apart",
 # ---------------------------------------------------------------- export parser
 sample = "\n".join([
     "row",
-    '"http://203.0.113.30|GET|redamon|/login"',
-    '"http://203.0.113.30|POST|katana|/api/x|y"',   # path may contain '|'
-    '"http://203.0.113.30|GET|redamon|/login"',     # duplicate row
+    '"http://13.206.190.44|GET|redamon|/login"',
+    '"http://13.206.190.44|POST|katana|/api/x|y"',   # path may contain '|'
+    '"http://13.206.190.44|GET|redamon|/login"',     # duplicate row
     "garbage line without pipes",                    # unparsed, counted
     "2 rows",
     "Took 3 ms",
 ])
 rows, unp = sc.parse_export_rows(sample)
 check("parser: four-field rows parsed, path with '|' kept whole",
-      len(rows) == 3 and rows[1] == ("http://203.0.113.30", "POST", "katana", "/api/x|y"), str(rows))
+      len(rows) == 3 and rows[1] == ("http://13.206.190.44", "POST", "katana", "/api/x|y"), str(rows))
 check("parser: header, row-count and timing lines skipped; junk line counted as unparsed",
       unp == 1, str(unp))
 recs, bad = sc.build_records(rows)
@@ -185,4 +185,5 @@ check("export: a project id with quotes is refused before any query",
 print()
 print(f"surface-catalog checks: {PASS} passed, {FAIL} failed")
 shutil.rmtree(TMP, ignore_errors=True)
-sys.exit(1 if FAIL else 0)
+if __name__ == "__main__":
+    sys.exit(1 if FAIL else 0)

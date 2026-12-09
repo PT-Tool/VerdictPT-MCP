@@ -23,11 +23,12 @@ TESTS_DIR = Path(__file__).resolve().parent
 MCP_DIR = TESTS_DIR.parent          # .../unified-mcp
 REPO_ROOT = MCP_DIR.parent          # .../verdict (or the copied tree's root)
 
-# Modules the temp server copy needs (server.py imports the rest from its dir).
-MODULES = ("server.py", "context_planning.py", "discovery_validation.py",
-           "target_credentials.py", "degraded.py", "fixloop_reporting.py",
-           "surface_catalog.py", "discovery_spec.py",
-           "console_brain.py", "brain_stages.py")
+# All production modules in unified-mcp/ (excludes test_*.py).
+# Derived dynamically so new modules are picked up automatically.
+MODULES = tuple(
+    p.name for p in sorted(MCP_DIR.glob("*.py"))
+    if not p.name.startswith("test_")
+)
 
 
 def new_run_dir(prefix):

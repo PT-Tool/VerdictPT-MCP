@@ -246,12 +246,19 @@ VULN_CLASSES = {
         "auditor_prompt": ("Specialist XSS auditor: test reflected, "
                            "stored and DOM XSS on every injectable "
                            "parameter and header; prove reflection in "
-                           "an executable context."),
+                           "an executable context. §4.1 reflected: test "
+                           "EVERY parameter echoed in a response (search "
+                           "params, error messages, redirects). §4.2 "
+                           "stored: submit canary then retrieve in a "
+                           "DIFFERENT user session (cross-user is "
+                           "mandatory). Use check='stored-xss' with "
+                           "probe_evidence.probe_render=<other-user-view>."),
         "toolset": ("dalfox", "deterministic_probe"),
         "stop_criterion": ("stop when the marker is not reflected "
                            "after the canonical payload set, or after "
                            "3 probe rounds with no new signal"),
         "deterministic": "reflected-xss",
+        "deterministic_stored": "stored-xss",
         "fix": "Context-encode all untrusted output on this surface.",
     },
     "ssrf": {
@@ -402,16 +409,27 @@ VULN_CLASSES = {
         "label": "Business logic flaw",
         "keywords": ("business logic", "price manipulation",
                      "negative quantity", "mass assignment",
-                     "logic flaw"),
+                     "logic flaw", "race condition", "toctou",
+                     "double spend", "boundary value"),
         "auditor_prompt": ("Specialist business-logic auditor: "
                            "reproduce the logic flaw with a before/ "
                            "after pair and prove it is reproducible, "
-                           "not a one-off."),
+                           "not a one-off. §5.1 TOCTOU: fire 10–20 "
+                           "concurrent identical state-changing requests "
+                           "and check for double-spend (use check="
+                           "'toctou-race'). §5.2 boundary values: for "
+                           "every numeric input test negative, zero, "
+                           "huge, and fractional values and verify "
+                           "server-side rejection (use check="
+                           "'boundary-value'). Test UI form AND API "
+                           "endpoint for the same operation."),
         "toolset": ("deterministic_probe",),
         "stop_criterion": ("stop when the outcome does not change "
                            "in the attacker's favour after the "
                            "canonical cases, or after reproduction"),
         "deterministic": None,
+        "deterministic_toctou": "toctou-race",
+        "deterministic_boundary": "boundary-value",
         "fix": ("Enforce the business rule server-side (server-side "
                 "price / quantity / assignment validation)."),
     },
@@ -596,8 +614,26 @@ ENABLES = {
 # exceeds its timeout is marked timed-out (terminal) -- the work is
 # not silently left running.
 TASK_TIMEOUTS = {
-    "sqli": 1800, "xss": 1200, "idor": 900, "ssrf": 900, "jwt": 600,
-    "ssti": 1200, "xxe": 900, "auth": 900, "business-logic": 900,
+    # Web injection
+    "sqli": 1800, "xss": 1200, "ssti": 1200, "xxe": 900,
+    "lfi": 1200, "path-traversal": 900, "nosqli": 900,
+    "header-injection": 600,
+    # Access / auth
+    "auth": 900, "idor": 900, "jwt": 600, "csrf": 600,
+    "cors": 600, "account-enum": 600, "oauth-misconfig": 900,
+    # Server-side / infra
+    "ssrf": 900, "rce": 1800, "deserial": 1800,
+    "file-upload": 1200, "cache-poison": 900, "api-abuse": 900,
+    # Privesc (long — PentAGI reasons about full system state)
+    "privesc": 3600,
+    # Misconfiguration / exposure
+    "sec-headers": 300, "open-redirect": 600, "secrets": 1800,
+    "dir-enum": 2700, "default-creds": 1800, "crypto-exposure": 300,
+    # Browser / client-side (ARTEX — budget more time)
+    "dom-xss": 1800, "websocket": 1200, "prototype-pollution": 1200,
+    # Complex / AI-driven
+    "business-logic": 900, "graphql": 1200,
+    # Legacy alias kept for backwards compatibility
     "broken-access-control": 900,
 }
 TASK_TIMEOUT_DEFAULT = 900
@@ -776,15 +812,31 @@ def deterministic_validate(vuln_class: str, finding: dict,
     reason, evidence}. A disproved finding fails validation outright;
     not-applicable means the class admits no deterministic check and
     the LLM + assertion layers decide."""
-    check = (VULN_CLASSES.get(vuln_class) or {}).get("deterministic")
+    ev = probe_evidence or {}
+    if not isinstance(ev, dict):
+        ev = {}
+    # Allow caller to request a specific check directly (e.g. stored-xss,
+    # toctou-race, boundary-value) without needing a matching vuln_class entry.
+    _DIRECT_CHECKS = frozenset({
+        "stored-xss", "toctou-race", "boundary-value",
+        "reflected-xss", "idor-roles", "sqli-error", "sqli-boolean",
+        "sqli-differential", "ssrf-callback", "missing-header",
+        "sensitive-data-exposure", "xxe-resolve",
+    })
+    _override = str(ev.get("check_override", "") or "")
+    check = _override if _override in _DIRECT_CHECKS else \
+        (VULN_CLASSES.get(vuln_class) or {}).get("deterministic")
     if not check:
         return {"result": "not-applicable", "by_design": True,
                 "reason": ("class %s admits no deterministic check -- "
                            "the LLM validator and the assertion layer "
-                           "decide" % vuln_class),
+                           "decide (tip: for stored XSS set "
+                           "probe_evidence.check_override='stored-xss'; "
+                           "for TOCTOU set check_override='toctou-race'; "
+                           "for boundary values set "
+                           "check_override='boundary-value')" % vuln_class),
                 "evidence": {}}
-    ev = probe_evidence or {}
-    if not isinstance(ev, dict) or not ev:
+    if not ev:
         return {"result": "inconclusive",
                 "reason": ("no probe evidence supplied for the "
                            "deterministic %s check -- the console must "
@@ -835,28 +887,165 @@ def deterministic_validate(vuln_class: str, finding: dict,
                                "marker in probe_evidence.marker"),
                     "evidence": {}}
         if marker in body:
-            return {"result": "proven",
-                    "reason": ("marker %r is reflected verbatim in "
-                               "the response body" % marker),
-                    "evidence": {"marker": marker, "status": status}}
+            # PRECISION: reflection of a marker alone is NOT reflected XSS --
+            # catch-all/SPA pages echo anything, and the marker may land in a
+            # non-executing context (text node, attribute, JSON). Two guards:
+            #  (1) if a CONTROL response (same endpoint, benign value) also
+            #      contains the marker, the page echoes everything -> disproved;
+            #  (2) without a control, only a marker that lands in an executable
+            #      HTML context (a raw <script>/on* handler) is "proven";
+            #      a bare string echo is "observed" (needs browser/dom confirm).
+            ctrl = ev.get("control") or ev.get("probe_control")
+            if isinstance(ctrl, dict) and ctrl:
+                c_body = str(ctrl.get("body", "") or "")
+                if marker in c_body:
+                    return {"result": "disproved",
+                            "reason": ("the control response already echoes %r "
+                                       "without the payload -- catch-all/echo page, "
+                                       "not reflected XSS" % marker),
+                            "evidence": {"marker": marker, "status": status}}
+            low = body.lower()
+            m = marker.lower()
+            # Executable context = the marker itself is an HTML script tag /
+            # event handler, OR it is reflected inside one. The fixture's
+            # <script>alert(1)</script> is executable on its own.
+            _exec_ctx = (
+                ("<script" in m or "onerror=" in m or "onload=" in m
+                 or "javascript:" in m or m.lstrip().startswith("<svg"))
+                or any(t in low for t in (
+                    "<script>" + m, "<script " + m, m + "</script>",
+                    "onerror=" + m, "onload=" + m, "<svg/" + m,
+                    "javascript:" + m)))
+            if _exec_ctx:
+                return {"result": "proven",
+                        "reason": ("marker %r is reflected into an executable HTML "
+                                   "context (script/handler)" % marker),
+                        "evidence": {"marker": marker, "status": status,
+                                     "context": "executable"}}
+            return {"result": "observed",
+                    "reason": ("marker %r is reflected, but not in a confirmed "
+                               "executable context and no control was supplied -- "
+                               "reflection is not execution; confirm in a browser "
+                               "or run prove_finding" % marker),
+                    "evidence": {"marker": marker, "status": status,
+                                 "context": "reflected-only"}}
         return {"result": "disproved",
                 "reason": ("marker %r is NOT reflected in the "
                            "response body -- no reflection" % marker),
                 "evidence": {"marker": marker, "status": status}}
     if check == "sqli-error":
+        ptrue = ev.get("probe_true")
+        pfalse = ev.get("probe_false")
+        if isinstance(ptrue, dict) and isinstance(pfalse, dict) and ptrue and pfalse:
+            t_status = ptrue.get("status")
+            f_status = pfalse.get("status")
+            t_body = str(ptrue.get("body", "") or "")
+            f_body = str(pfalse.get("body", "") or "")
+            t_cookie = str(ptrue.get("set_cookie", "") or "")
+            f_cookie = str(pfalse.get("set_cookie", "") or "")
+            # A login-bypass / boolean differential: the TRUE payload and the
+            # FALSE payload produce a different STATUS, a different live SESSION
+            # cookie, or a materially different body length. Any one is a delta.
+            deltas = []
+            if t_status is not None and f_status is not None and t_status != f_status:
+                deltas.append("status %s vs %s" % (t_status, f_status))
+            if t_cookie and t_cookie != f_cookie:
+                deltas.append("session cookie differs")
+            if (t_status == f_status and t_body != f_body
+                    and abs(len(t_body) - len(f_body)) >= max(
+                        30, int(0.2 * max(len(t_body), len(f_body), 1)))):
+                deltas.append("body length differs (%d vs %d)"
+                               % (len(t_body), len(f_body)))
+            # Strongest proof: status/cookie delta. A len-equal status-equal body
+            # that merely echoes the payload is NOT proof.
+            if deltas:
+                return {"result": "proven",
+                        "reason": ("boolean/login-bypass differential: the TRUE payload and the "
+                                   "FALSE payload diverge (%s) -- this is a differential SQLi, "
+                                   "not error-based" % "; ".join(deltas)),
+                        "evidence": {"differential": deltas,
+                                     "status_true": t_status,
+                                     "status_false": f_status}}
+            return {"result": "disproved",
+                    "reason": ("no differential between the TRUE and FALSE payload responses "
+                               "(same status %s, same cookie, no material body change) -- "
+                               "no boolean/login-bypass SQLi" % f_status),
+                    "evidence": {"status_true": t_status, "status_false": f_status}}
+        # ---- single-response path ----
         low = body.lower()
         hit = [m for m in SQL_ERROR_MARKERS if m in low]
         if hit:
-            return {"result": "proven",
-                    "reason": ("database error string in the response: "
-                               "%r" % hit[0]),
-                    "evidence": {"error_marker": hit[0],
-                                 "status": status}}
+            # PRECISION (research: BH-25 oracle pattern). A bare error marker in
+            # ONE response is NOT proof of injection: training-lab "lesson"
+            # endpoints (WebGoat/DVWA/JuiceShop) and catch-all/error pages emit
+            # the same marker regardless of the payload. Only a differential
+            # against a CONTROL response that does NOT already contain the marker
+            # is a real oracle. Keep "proven" only when that control is supplied;
+            # otherwise this is an OBSERVATION awaiting a differential/prove.
+            ctrl = ev.get("control") or ev.get("probe_control")
+            if isinstance(ctrl, dict) and ctrl:
+                c_body = str(ctrl.get("body", "") or "").lower()
+                if any(m in c_body for m in SQL_ERROR_MARKERS):
+                    return {"result": "disproved",
+                            "reason": ("the control response already contains a SQL "
+                                       "error marker without the payload -- catch-all/"
+                                       "training-fixture endpoint, not injection"),
+                            "evidence": {"error_marker": hit[0], "status": status}}
+                return {"result": "proven",
+                        "reason": ("database error string in the response (%r) while the "
+                                   "control response does NOT contain it -- differential "
+                                   "error-based SQLi" % hit[0]),
+                        "evidence": {"error_marker": hit[0], "status": status}}
+            return {"result": "observed",
+                    "reason": ("database error string in the response (%r) but no control "
+                               "response supplied -- a single-response match is not proof "
+                               "(training fixtures / catch-all pages emit it too); run the "
+                               "differential (probe_true + probe_false) or prove_finding "
+                               "to confirm" % hit[0]),
+                    "evidence": {"error_marker": hit[0], "status": status}}
         return {"result": "disproved",
                 "reason": ("no database error string in the response "
                            "(status %s) -- error-based SQLi not "
                            "observed" % status),
                 "evidence": {"status": status}}
+    if check == "login-bypass":
+        ptrue = ev.get("probe_true")
+        pfalse = ev.get("probe_false")
+        if not (isinstance(ptrue, dict) and isinstance(pfalse, dict)
+                and ptrue and pfalse):
+            return {"result": "inconclusive",
+                    "reason": ("pass probe_true + probe_false (the true- and "
+                               "false-payload responses)"),
+                    "evidence": {}}
+        t_status = ptrue.get("status")
+        f_status = pfalse.get("status")
+        t_body = str(ptrue.get("body", "") or "")
+        f_body = str(pfalse.get("body", "") or "")
+        t_cookie = str(ptrue.get("set_cookie", "") or "")
+        f_cookie = str(pfalse.get("set_cookie", "") or "")
+        deltas = []
+        if t_status is not None and f_status is not None and t_status != f_status:
+            deltas.append("status %s vs %s" % (t_status, f_status))
+        if t_cookie and t_cookie != f_cookie:
+            deltas.append("session cookie differs")
+        if (t_status == f_status and t_body != f_body
+                and abs(len(t_body) - len(f_body)) >= max(
+                    30, int(0.2 * max(len(t_body), len(f_body), 1)))):
+            deltas.append("body length differs (%d vs %d)"
+                           % (len(t_body), len(f_body)))
+        if deltas:
+            return {"result": "proven",
+                    "reason": ("boolean/login-bypass differential: the TRUE payload and the "
+                               "FALSE payload diverge (%s) -- this is a differential SQLi, "
+                               "not error-based" % "; ".join(deltas)),
+                    "evidence": {"differential": deltas,
+                                 "status_true": t_status,
+                                 "status_false": f_status}}
+        return {"result": "disproved",
+                "reason": ("no differential between the TRUE and FALSE payload responses "
+                           "(same status %s, same cookie, no material body change) -- "
+                           "no boolean/login-bypass SQLi" % f_status),
+                "evidence": {"status_true": t_status, "status_false": f_status}}
     if check == "ssti-eval":
         marker = str(ev.get("marker", "") or "")
         expected = str(ev.get("expected", "") or "")
@@ -919,6 +1108,177 @@ def deterministic_validate(vuln_class: str, finding: dict,
                            "user's object (status %s)"
                            % other.get("status")),
                 "evidence": {"status_other": other.get("status")}}
+    if check == "stored-xss":
+        # §4.2 Stored XSS: requires marker (canary string), probe_stored
+        # (response confirming storage), probe_render (what a DIFFERENT user
+        # sees when viewing the context -- cross-user is mandatory).
+        marker = str(ev.get("marker", "") or "")
+        if not marker:
+            return {"result": "inconclusive",
+                    "reason": ("no marker -- pass the unique canary string "
+                               "in probe_evidence.marker"),
+                    "evidence": {}}
+        probe_render = ev.get("probe_render") or {}
+        if not isinstance(probe_render, dict) or not probe_render:
+            return {"result": "inconclusive",
+                    "reason": ("pass probe_render: the response body from a "
+                               "DIFFERENT user viewing the stored content "
+                               "(cross-user rendering is required -- stored "
+                               "XSS often only manifests cross-user)"),
+                    "evidence": {}}
+        render_body = str(probe_render.get("body", "") or "")
+        render_status = probe_render.get("status", 0)
+        if marker not in render_body:
+            return {"result": "disproved",
+                    "reason": ("canary %r is NOT present in the cross-user "
+                               "render response (HTTP %s) -- not stored XSS"
+                               % (marker, render_status)),
+                    "evidence": {"marker": marker,
+                                 "render_status": render_status}}
+        low = render_body.lower()
+        m_low = marker.lower()
+        _exec_ctx = (
+            ("<script" in m_low or "onerror=" in m_low or "onload=" in m_low
+             or "javascript:" in m_low or m_low.lstrip().startswith("<svg"))
+            or any(t in low for t in (
+                "<script>" + m_low, "<script " + m_low,
+                m_low + "</script>", "onerror=" + m_low,
+                "onload=" + m_low, "javascript:" + m_low)))
+        if _exec_ctx:
+            return {"result": "proven",
+                    "reason": ("stored XSS confirmed: canary %r present "
+                               "unescaped in cross-user render (executable "
+                               "context)" % marker),
+                    "evidence": {"marker": marker,
+                                 "render_status": render_status,
+                                 "context": "executable"}}
+        return {"result": "observed",
+                "reason": ("canary %r present in cross-user render body "
+                           "but not in a confirmed executable context -- "
+                           "verify rendering in a browser or supply a "
+                           "template-source check (|safe, innerHTML)"
+                           % marker),
+                "evidence": {"marker": marker,
+                             "render_status": render_status,
+                             "context": "reflected-only"}}
+    if check == "toctou-race":
+        # §5.1 Race-condition (TOCTOU): fires N concurrent identical requests
+        # and checks whether more than one succeeds (double-spend invariant).
+        # Accepts either pre-computed responses list OR a url to probe live.
+        pre = ev.get("responses")
+        if isinstance(pre, list) and pre:
+            # Pre-computed: console already fired concurrent requests.
+            statuses = [int(r.get("status", 0)) for r in pre
+                        if isinstance(r, dict)]
+            success_count = sum(1 for s in statuses if 200 <= s < 300)
+            total = len(statuses)
+        else:
+            # Live probe: build concurrent requests using stdlib threading.
+            url_raw = str(ev.get("url", "") or "")
+            method = str(ev.get("method", "POST") or "POST").upper()
+            body_raw = str(ev.get("body", "") or "")
+            hdrs = dict(ev.get("headers") or {})
+            n = max(2, min(30, int(ev.get("n_concurrent", 20))))
+            if not url_raw:
+                return {"result": "inconclusive",
+                        "reason": ("pass url in probe_evidence.url for the "
+                                   "live concurrent probe, or pass a pre-fired "
+                                   "responses list in probe_evidence.responses"),
+                        "evidence": {}}
+            import http.client as _hc
+            import urllib.parse as _up
+            _p = _up.urlsplit(url_raw)
+            _host = _p.hostname or ""
+            _port = _p.port or (443 if _p.scheme == "https" else 80)
+            _path = (_p.path or "/") + (("?" + _p.query) if _p.query else "")
+            statuses = []
+            _lock = threading.Lock()
+            _go = threading.Event()
+
+            def _fire():
+                _go.wait()
+                try:
+                    if _p.scheme == "https":
+                        import ssl
+                        conn = _hc.HTTPSConnection(
+                            _host, _port, timeout=10,
+                            context=ssl._create_unverified_context())
+                    else:
+                        conn = _hc.HTTPConnection(_host, _port, timeout=10)
+                    conn.request(method, _path, body=body_raw.encode() or None,
+                                 headers=dict(hdrs, **{"Content-Type":
+                                     "application/x-www-form-urlencoded"}))
+                    r = conn.getresponse()
+                    with _lock:
+                        statuses.append(r.status)
+                except Exception:
+                    with _lock:
+                        statuses.append(0)
+
+            threads = [threading.Thread(target=_fire, daemon=True)
+                       for _ in range(n)]
+            for t in threads:
+                t.start()
+            _go.set()
+            for t in threads:
+                t.join(timeout=15)
+            success_count = sum(1 for s in statuses if 200 <= s < 300)
+            total = len(statuses)
+        from collections import Counter
+        dist = dict(Counter(statuses))
+        if success_count > 1:
+            return {"result": "proven",
+                    "reason": ("TOCTOU race confirmed: %d/%d concurrent "
+                               "requests received a success response "
+                               "(expected ≤1 for a correctly serialised "
+                               "operation)" % (success_count, total)),
+                    "evidence": {"success_count": success_count,
+                                 "total_fired": total,
+                                 "status_distribution": dist}}
+        return {"result": "disproved",
+                "reason": ("No race anomaly: %d success response(s) from "
+                           "%d concurrent requests (distribution: %s)"
+                           % (success_count, total, dist)),
+                "evidence": {"success_count": success_count,
+                             "total_fired": total,
+                             "status_distribution": dist}}
+    if check == "boundary-value":
+        # §5.2 Boundary / negative-value testing: verifies the server rejects
+        # negative, zero, and extremely large numeric inputs with a non-2xx
+        # status. A 2xx response to any boundary value is a validation failure.
+        param = str(ev.get("param_name", "amount") or "amount")
+        failures = []
+        cases = [
+            ("negative", "probe_negative"),
+            ("zero",     "probe_zero"),
+            ("huge",     "probe_huge"),
+            ("fraction", "probe_fraction"),
+        ]
+        for case_label, case_key in cases:
+            probe = ev.get(case_key) or {}
+            if not isinstance(probe, dict) or not probe:
+                continue
+            s = probe.get("status", 0)
+            if s and 200 <= int(s) < 300:
+                failures.append("%s value accepted (HTTP %s)" % (case_label, s))
+        if failures:
+            return {"result": "proven",
+                    "reason": ("Boundary-value validation failure on param "
+                               "%r: server accepted invalid input: %s"
+                               % (param, "; ".join(failures))),
+                    "evidence": {"param": param, "failures": failures}}
+        tested = [c for c in cases if ev.get(c[1])]
+        if not tested:
+            return {"result": "inconclusive",
+                    "reason": ("no probe results supplied -- pass "
+                               "probe_negative / probe_zero / probe_huge / "
+                               "probe_fraction in probe_evidence"),
+                    "evidence": {}}
+        return {"result": "disproved",
+                "reason": ("Server correctly rejected all boundary values "
+                           "for param %r (all non-2xx responses)" % param),
+                "evidence": {"param": param,
+                             "cases_tested": [c[0] for c in tested]}}
     if check == "ssrf-callback":
         token = str((collaborator or {}).get("token", "") or "")
         cbs = (collaborator or {}).get("callbacks", []) or []
